@@ -63,6 +63,7 @@ app id), not a server credential; it stays out of git anyway so that forks use t
   receiver draws the push itself (sound, vibration, reply). Android 13+ asks for the notification
   permission the first time push is on.
 - Android data mode (agentd `[push] android_mode`, or `push_register {mode: "data"}` which the app
-  sends when the daemon lists `data` in `modes`): the app draws the notification itself (reply by voice,
+  sends in its one registration call; only a daemon older than 0.11, which rejects the field with
+  `invalid`, gets a second call without it): the app draws the notification itself (reply by voice,
   Android Auto) and removes it on a `resolved` push. See `docs/android-auto.md`.
 - iOS: not configured yet (no `GoogleService-Info.plist`, no APNs key); the app runs without push there.

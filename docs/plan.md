@@ -409,8 +409,9 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
 - MessagingStyle notifications with Reply / Mark as read for open questions and menus; a voice reply
   answers the question, picks the menu option or becomes an instruction (`CarHub.reply`).
 - FCM pushes wake the car engine while in the car (`AgentdPushReceiver`). Data-only pushes (agentd
-  Android data mode, 2026-11-25, version 1.11.0): the app registers with `mode: "data"` where the
-  daemon lists it in `modes`, draws the push itself with Reply / Mark as read, and cancels it on a
+  Android data mode, 2026-11-25, version 1.11.0): the app registers with `mode: "data"` in its one
+  `push_register` (1.13.2; before, a call without `mode` and a second one), again without `mode`
+  only when a daemon older than 0.11 rejects the field, draws the push itself with Reply / Mark as read, and cancels it on a
   `resolved` push. Older daemons: notification pushes, which Android Auto does not show.
 - Not done: Assistant "send a message" by app name (needs App Actions / Play), CarPlay.
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.

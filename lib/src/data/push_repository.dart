@@ -3,6 +3,7 @@
 
 import 'dart:io' show Platform;
 
+import '../agentd/errors.dart';
 import '../core/contracts.dart';
 import 'agentd_clients.dart';
 
@@ -30,17 +31,19 @@ class AgentdPushRepository implements PushRepository {
       final c = await _clients.forHost(hostId);
       if (c == null) return false;
       final name = deviceName.length > 64 ? deviceName.substring(0, 64) : deviceName;
-      final r = await c.pushRegister(token: token, platform: _platform, name: name, hostRef: hostId);
       // Android draws its own notifications (reply by voice, Android Auto):
-      // ask for data-only pushes where the daemon offers them. An older
-      // daemon rejects the unknown `mode`, hence the first call without it.
-      if (_platform == 'android' && r.mode != kPushDataMode && r.modes.contains(kPushDataMode)) {
+      // it asks for data-only pushes in the first and only call. A daemon
+      // older than 0.11 rejects the unknown `mode` (code `invalid`), and only
+      // then the registration is sent again without it (notification mode).
+      if (_platform == 'android') {
         try {
           await c.pushRegister(token: token, platform: _platform, name: name, hostRef: hostId, mode: kPushDataMode);
-        } catch (_) {
-          // Still registered in notification mode.
+          return true;
+        } on AgentdError catch (e) {
+          if (e.code != AgentdErrorCode.invalid) rethrow;
         }
       }
+      await c.pushRegister(token: token, platform: _platform, name: name, hostRef: hostId);
       return true;
     } catch (_) {
       // An older daemon (unknown op), a guest device (forbidden) or a broken

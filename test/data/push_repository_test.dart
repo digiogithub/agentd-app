@@ -38,26 +38,25 @@ void main() {
   test('register gives the saved host id as host_ref and caps the name', () async {
     d.answer('push_register', {'id': 'p1'});
     expect(await repo.register('h', token: 'tok', deviceName: 'x' * 80), isTrue);
-    expect(d.lastArgs('push_register'), {'token': 'tok', 'platform': 'android', 'name': 'x' * 64, 'host_ref': 'h'});
+    expect(d.lastArgs('push_register'), {'token': 'tok', 'platform': 'android', 'name': 'x' * 64, 'host_ref': 'h', 'mode': 'data'});
   });
 
-  test('android asks for data pushes where the daemon offers them', () async {
-    d.on('push_register', (c) => c.ok(c.args['mode'] == 'data' ? {'id': 'p1', 'mode': 'data', 'modes': ['notification', 'data']} : {'id': 'p1', 'mode': 'notification', 'modes': ['notification', 'data']}));
-    expect(await repo.register('h', token: 'tok', deviceName: 'Pixel'), isTrue);
-    expect(regs().map((a) => a['mode']), [null, 'data']);
-  });
-
-  test('a daemon already in data mode, or without modes, is registered once', () async {
+  test('android registers once, already in data mode', () async {
     d.answer('push_register', {'id': 'p1', 'mode': 'data', 'modes': ['notification', 'data']});
     expect(await repo.register('h', token: 'tok', deviceName: 'Pixel'), isTrue);
-    d.answer('push_register', {'id': 'p1'});
-    expect(await repo.register('h', token: 'tok', deviceName: 'Pixel'), isTrue);
-    expect(regs().where((a) => a['mode'] != null), isEmpty);
+    expect(regs().map((a) => a['mode']), ['data']);
   });
 
-  test('a refused data mode keeps the notification registration', () async {
-    d.on('push_register', (c) => c.args['mode'] == 'data' ? c.fail('no', code: 'invalid') : c.ok({'id': 'p1', 'modes': ['notification', 'data']}));
+  test('a daemon without the mode field (v0.10) gets a second call without it', () async {
+    d.on('push_register', (c) => c.args.containsKey('mode') ? c.fail('invalid push_register args: json: unknown field "mode"', code: 'invalid') : c.ok({'id': 'p1'}));
     expect(await repo.register('h', token: 'tok', deviceName: 'Pixel'), isTrue);
+    expect(regs().map((a) => a['mode']), ['data', null]);
+  });
+
+  test('a forbidden data registration is not retried', () async {
+    d.on('push_register', (c) => c.fail('guests cannot', code: 'forbidden'));
+    expect(await repo.register('h', token: 'tok', deviceName: 'Pixel'), isFalse);
+    expect(regs(), hasLength(1));
   });
 
   test('ios never asks for data mode', () async {
