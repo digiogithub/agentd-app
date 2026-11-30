@@ -148,6 +148,12 @@ No daemon contract change: the app reads one more optional field.
     from there they are output. Blank lines do not end the item; only a line at the left margin
     does. `ChatItem.title` = tool name, `text` = call arguments then output, `meta` = first output
     line.
+  - Output that lost its indentation (1.13.3, agentd `internal/chat` FromLines parity): a line at
+    the left margin without a bullet, right under a tool item, is that tool's output when the harness
+    marks its prose (a pre-pass finds a bullet line that is not a call header) or while the session is
+    working; else it starts agent prose. A blank line inside the output is kept once. While working,
+    the last item, when it is a tool call without an outcome, is `ChatItem.running` (spinner instead of
+    the icon). A line that is only a prompt marker (the empty input box) is dropped.
   - Indented lines after a prompt marker belong to that user item.
   - A turn end note (`✻ Brewed for 8s`, `_turnEnd`) is a system item.
   - A run of code lines becomes one block between `kChatCodeFence` lines (four backticks, in

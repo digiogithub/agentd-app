@@ -121,4 +121,13 @@ void main() {
     }
     expect(sendErrorMessage(const AgentdError('x', code: AgentdErrorCode.busy)), contains('Hay texto pendiente'));
   });
+
+  testWidgets('a running tool call shows a spinner instead of its icon', (tester) async {
+    await _pumpChat(tester, items: const [
+      ChatItem(role: ChatRole.tool, title: 'Bash', text: 'make build', running: true),
+    ]);
+    expect(find.byKey(const ValueKey('tool-running')), findsOneWidget);
+    await _pumpChat(tester, items: const [ChatItem(role: ChatRole.tool, title: 'Bash', text: 'make build', ok: true)]);
+    expect(find.byKey(const ValueKey('tool-running')), findsNothing);
+  });
 }

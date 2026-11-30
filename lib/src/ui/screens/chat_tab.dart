@@ -617,7 +617,9 @@ class _ToolItemViewState extends State<ToolItemView> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final hasBody = item.text.trim().isNotEmpty;
-    final icon = switch (item.ok) {
+    final icon = item.running
+        ? SizedBox.square(key: const ValueKey('tool-running'), dimension: 16, child: Padding(padding: const EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.muted)))
+        : switch (item.ok) {
       true => Icon(Icons.check, size: 16, color: AppColors.success),
       false => Icon(Icons.close, size: 16, color: AppColors.danger),
       null => Icon(Icons.description_outlined, size: 16, color: AppColors.muted),
@@ -654,7 +656,7 @@ class _ToolItemViewState extends State<ToolItemView> {
       container: true,
       button: hasBody,
       expanded: hasBody ? _open : null,
-      label: '${item.title ?? 'herramienta'}${item.meta != null ? ', ${item.meta}' : ''}${item.ok == false ? ', falló' : ''}',
+      label: '${item.title ?? 'herramienta'}${item.meta != null ? ', ${item.meta}' : ''}${item.ok == false ? ', falló' : ''}${item.running ? ', en curso' : ''}',
       excludeSemantics: !_open,
       child: Material(
         color: AppColors.surface,

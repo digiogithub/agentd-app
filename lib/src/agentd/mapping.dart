@@ -225,7 +225,7 @@ SessionView toSessionView(AgentdView v, AgentSession base, {String? reportedKind
   );
   return SessionView(
     session: session,
-    items: chatItemsFromLines(v.lines, harness: base.harness),
+    items: chatItemsFromLines(v.lines, harness: base.harness, working: session.status == AgentStatus.working),
     inputText: v.input.text,
     ghost: v.input.ghost.isEmpty ? null : v.input.ghost,
     revision: v.revision,
@@ -295,8 +295,17 @@ String _callArgs(String s) {
 ///   [kChatCodeFence] lines, with its own indentation. User and tool text
 ///   stay plain.
 /// - A turn end note (`✻ Brewed for 8s`) is a system item.
-List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness}) {
+/// - A line at the left margin without a bullet, right under a tool item, is
+///   that tool's output (it lost its indentation) when the harness marks its
+///   prose (some bullet line in [lines] is not a call header) or while the
+///   session is [working]. A blank line inside the output is kept once.
+/// - While [working], the last item, when it is a tool call without an
+///   outcome, is [ChatItem.running].
+/// - A line that is only a prompt marker (the empty input box) is dropped.
+/// Same rules as agentd `internal/chat` (FromLines).
+List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness, bool working = false}) {
   final items = <ChatItem>[];
+  final markedProse = _marksProse(lines);
   ChatRole? role;
   String? title;
   String? meta;
@@ -370,9 +379,10 @@ List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness})
 
     if (text.isEmpty) {
       // A blank line never ends an item; in a call it is dropped.
-      if (role != null && !(role == ChatRole.tool && !output)) buf.add('');
+      if (role != null && !(role == ChatRole.tool && !output) && !(role == ChatRole.tool && buf.isNotEmpty && buf.last.isEmpty)) buf.add('');
       continue;
     }
+    if (_emptyPrompt.hasMatch(text)) continue;
 
     final u = _userLine.firstMatch(text);
     if (u != null) {
@@ -430,6 +440,13 @@ List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness})
         items.add(ChatItem(role: ChatRole.system, text: text));
         continue;
       }
+      if (role == ChatRole.tool && (markedProse || working)) {
+        // Output that lost its indentation.
+        output = true;
+        meta ??= _summary(text);
+        buf.add(text.trim());
+        continue;
+      }
       if (role != ChatRole.agent) {
         flush();
         role = ChatRole.agent;
@@ -450,7 +467,32 @@ List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness})
     }
   }
   flush();
+  if (working && items.isNotEmpty && items.last.role == ChatRole.tool && items.last.ok == null) {
+    final t = items.last;
+    items[items.length - 1] = ChatItem(role: t.role, text: t.text, title: t.title, meta: t.meta, running: true);
+  }
   return items;
+}
+
+// The empty input box: only a prompt marker.
+final RegExp _emptyPrompt = RegExp(r'^\s*[❯›>]\s*$');
+
+/// Whether the harness marks its prose: some transcript line at the left
+/// margin has a bullet and is not a tool call header. Such a harness never
+/// writes unmarked prose at the left margin.
+bool _marksProse(List<AgentdViewLine> lines) {
+  for (final l in lines) {
+    if (l.role != 'transcript' || l.code) continue;
+    final text = l.text.trimRight();
+    if (text.startsWith(' ') || text.startsWith('\u00a0')) continue;
+    final b = _bulletLine.firstMatch(text);
+    if (b == null) continue;
+    final body = b.group(1)!.trim();
+    final mdBody = _bulletLine.firstMatch(l.markup.trimRight())?.group(1)!.trim() ?? body;
+    final header = (l.md.isNotEmpty && _boldCall(mdBody) != null) || _toolCall.hasMatch(body) || _codexTool.hasMatch(body);
+    if (!header) return true;
+  }
+  return false;
 }
 
 /// First output line of a tool, as a short summary (null when blank).

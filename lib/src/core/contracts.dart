@@ -394,7 +394,7 @@ enum ChatRole { user, agent, tool, system }
 const kChatCodeFence = '````';
 
 class ChatItem {
-  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta});
+  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta, this.running = false});
   final ChatRole role;
 
   /// user: the prompt. agent: chat markup, with code blocks between
@@ -406,6 +406,9 @@ class ChatItem {
 
   /// Short summary shown next to a tool item (e.g. its first output line).
   final String? meta;
+
+  /// A tool call of a working session still waiting for its result.
+  final bool running;
 }
 
 class SessionView {

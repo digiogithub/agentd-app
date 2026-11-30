@@ -260,4 +260,54 @@ void main() {
     expect(parseGoTime('0001-01-01T00:00:00Z'), isNull);
     expect(parseGoTime(null), isNull);
   });
+
+  group('tool output grouping (agentd internal/chat FromLines)', () {
+    List<AgentdViewLine> tl(List<String> texts) => [for (final t in texts) AgentdViewLine(t, 'transcript')];
+
+    test('output that lost its indentation stays in the tool once prose is marked', () {
+      final items = chatItemsFromLines(tl(['● Lanzo los tests.', '● Bash(go test ./...)', '  ⎿  ok   pkg/a  0.2s', 'FAIL pkg/b', '--- FAIL: TestX (0.01s)', '', '● Falla TestX.']));
+      expect(items.map((i) => i.role), [ChatRole.agent, ChatRole.tool, ChatRole.agent]);
+      expect(items[1].text, 'go test ./...\nok   pkg/a  0.2s\nFAIL pkg/b\n--- FAIL: TestX (0.01s)');
+      expect(items[1].running, isFalse);
+    });
+
+    test('marked prose later in the screen counts too (pre-pass)', () {
+      final items = chatItemsFromLines(tl(['● Bash(go test ./...)', '  ⎿  ok', 'FAIL pkg/b', '● Falla.']));
+      expect(items.map((i) => i.role), [ChatRole.tool, ChatRole.agent]);
+      expect(items[0].text, endsWith('ok\nFAIL pkg/b'));
+    });
+
+    test('while working, unmarked output is output and the newest call is running', () {
+      final items = chatItemsFromLines(tl(['● Bash(make build)', '  ⎿  compiling', 'linking']), working: true);
+      expect(items.map((i) => i.role), [ChatRole.tool]);
+      expect(items[0].running, isTrue);
+      expect(items[0].text, 'make build\ncompiling\nlinking');
+      expect(chatItemsFromLines(tl(['● Bash(make build)', '  ⎿  compiling']))[0].running, isFalse);
+      // Only the last item: a call followed by prose is not running.
+      final done = chatItemsFromLines(tl(['● Bash(ls)', '  ⎿  a', '● Hecho.']), working: true);
+      expect(done.map((i) => i.running), [false, false]);
+    });
+
+    test('a harness that does not mark its prose keeps the old rule when idle', () {
+      final items = chatItemsFromLines(tl(['● Bash(go vet ./...)', 'All checks passed.']));
+      expect(items.map((i) => i.role), [ChatRole.tool, ChatRole.agent]);
+    });
+
+    test('a blank line inside the output is kept once', () {
+      final items = chatItemsFromLines(tl(['● Bash(cat x)', '  ⎿  one', '', '', '     two']));
+      expect(items[0].text, 'cat x\none\n\ntwo');
+    });
+
+    test('codex output under └ is output, not the call going on', () {
+      final items = chatItemsFromLines(tl(['• Ran go test ./...', '  └ ok  pkg 0.1s', '    FAIL pkg/b', '• Hay un fallo.']));
+      expect(items.map((i) => i.role), [ChatRole.tool, ChatRole.agent]);
+      expect(items[0].text, 'go test ./...\nok  pkg 0.1s\nFAIL pkg/b');
+    });
+
+    test('an empty prompt line is dropped', () {
+      final items = chatItemsFromLines(tl(['● Hecho.', '❯', '›  ', '>']));
+      expect(items.map((i) => i.role), [ChatRole.agent]);
+      expect(items[0].text, 'Hecho.');
+    });
+  });
 }
