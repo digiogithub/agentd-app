@@ -638,18 +638,19 @@ ChatItem? _fromChat(AgentdChatItem it) {
       final t = _fences(it.text).trim();
       return t.isEmpty ? null : ChatItem(role: ChatRole.reasoning, text: t, id: id);
     case 'tool':
-      final call = it.call.isNotEmpty ? it.call : it.title;
-      final m = _titleCall.firstMatch(call.split('\n').first);
-      final name = it.tool.isNotEmpty ? it.tool : (m?.group(1)?.trim() ?? call.split('\n').first);
-      var args = call;
-      if (m != null) {
-        final first = m.group(2)!.trim();
-        final rest = call.contains('\n') ? call.substring(call.indexOf('\n') + 1) : '';
-        // A call of several lines closes its parenthesis on the last one.
-        final tail = rest.endsWith(')') ? rest.substring(0, rest.length - 1) : rest;
-        args = [first, if (tail.trim().isNotEmpty) tail].join('\n');
-      } else if (call == name) {
-        args = '';
+      // title: `Name(first line of the argument…)` or `Name`; call: the whole
+      // call when it spans several lines, with or without the `Name(` head.
+      final m = _titleCall.firstMatch(it.title);
+      final name = it.tool.isNotEmpty ? it.tool : (m?.group(1)?.trim() ?? it.title.trim());
+      var args = m?.group(2)?.trim() ?? '';
+      if (it.call.isNotEmpty) {
+        final head = '$name(';
+        var c = it.call;
+        if (c.startsWith(head)) {
+          c = c.substring(head.length);
+          if (c.endsWith(')')) c = c.substring(0, c.length - 1);
+        }
+        args = c;
       }
       final out = it.text.trimRight();
       final body = [if (args.trim().isNotEmpty) args.trimRight(), if (out.isNotEmpty) out].join('\n');

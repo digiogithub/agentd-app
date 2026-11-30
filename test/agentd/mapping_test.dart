@@ -332,17 +332,21 @@ void main() {
         AgentdChatItem(id: 't', kind: 'tool', title: 'Bash(go test ./...)', tool: 'Bash', meta: '4,1 s', text: 'ok\n', ok: true),
         AgentdChatItem(kind: 'tool', title: 'Bash(cat <<EOF', call: 'Bash(cat <<EOF\nhola\nEOF)', text: 'hola'),
         AgentdChatItem(kind: 'tool', title: 'Read', text: ''),
+        AgentdChatItem(kind: 'tool', title: 'apply_patch(*** Begin Patch', tool: 'apply_patch', call: '*** Begin Patch\n*** End Patch'),
+        AgentdChatItem(kind: 'tool', title: 'Ran make', text: 'ok'),
         AgentdChatItem(kind: 'system', text: 'Interrumpido'),
         AgentdChatItem(kind: 'rare', text: 'algo'),
       ]);
-      expect(items.map((i) => i.role), [ChatRole.user, ChatRole.agent, ChatRole.tool, ChatRole.tool, ChatRole.tool, ChatRole.system, ChatRole.agent]);
+      expect(items.map((i) => i.role), [ChatRole.user, ChatRole.agent, ChatRole.tool, ChatRole.tool, ChatRole.tool, ChatRole.tool, ChatRole.tool, ChatRole.system, ChatRole.agent]);
       expect(items[0].text, 'hola');
       expect(items[1].text, 'Mira:\n$kChatCodeFence\nfunc x() {}\n$kChatCodeFence\nfin');
       expect((items[2].title, items[2].text, items[2].meta, items[2].ok, items[2].id), ('Bash', 'go test ./...\nok', '4,1 s', true, 't'));
       expect((items[3].title, items[3].text, items[3].meta), ('Bash', 'cat <<EOF\nhola\nEOF\nhola', 'hola'));
       expect((items[4].title, items[4].text), ('Read', ''));
       expect(items[1].id, 'a');
-      expect(items[5].id, isNull);
+      expect((items[5].title, items[5].text), ('apply_patch', '*** Begin Patch\n*** End Patch'));
+      expect((items[6].title, items[6].text), ('Ran make', 'ok'));
+      expect(items[7].id, isNull);
     });
   });
 }
