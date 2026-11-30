@@ -161,7 +161,9 @@ No daemon contract change: the app reads one more optional field.
     leading spaces. A blank line followed by code stays in the block; a non-code line right under
     code (a lone `}`) belongs to it; a blank line followed by prose closes it.
 - **Op chat** (1.14.0, agentd 0.14+, `info.features` "chat"): the open session's feed asks `chat {name,
-  limit: 300}` after every view that changed and shows its entries instead of grouping the view
+  limit: 120}` after a view that changed, at most once per `PowerTuning.chatInterval` (2 / 4 / 8 s by
+  battery saver level; a later request picks up what changed meanwhile, even with the view unchanged:
+  an answer of 500 entries weighs ~430 KB) and shows its entries instead of grouping the view
   lines (`chatItemsFromChat`). The daemon reads the Claude Code / Codex transcript file when it can
   (tool output always in its call, agent CommonMark whose fences become `kChatCodeFence`, reasoning
   as `ChatRole.reasoning`, a folded card) and else groups the screen with the rules above. Stable
@@ -389,6 +391,7 @@ relay; in the background it should only get the questions).
   opened chat used to keep a 5 s poll per host for the life of the app).
 - Ajustes > Ahorro de batería (1.12.0, 2026-11-27): `AppSettings.batterySaver` (low = the values
   above, default; medium; high) picks a `PowerTuning` (contracts): view interval 0.6 / 1.5 / 3 s,
+  op chat interval 2 / 4 / 8 s (1.14.2),
   board delay 1 / 3 / 6 s, mailbox poll 15 / 30 / 60 s, background suspend 60 / 15 / 3 s.
   `AppData.power` (`PowerControl`, `powerControlProvider`) is read by the sessions, board and mail
   repositories on every use (the mail poll is a chained timer so a change applies at the next tick);

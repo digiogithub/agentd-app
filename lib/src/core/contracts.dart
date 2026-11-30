@@ -1019,10 +1019,14 @@ enum BatterySaver { low, medium, high }
 
 /// Refresh pacing of one [BatterySaver] level.
 class PowerTuning {
-  const PowerTuning({required this.viewInterval, required this.boardDelay, required this.mailPoll, required this.suspendAfter});
+  const PowerTuning({required this.viewInterval, required this.chatInterval, required this.boardDelay, required this.mailPoll, required this.suspendAfter});
 
   /// Shortest time between two view requests of an open session.
   final Duration viewInterval;
+
+  /// Shortest time between two op chat requests of an open session (each
+  /// answer carries up to [kChatLimit] entries: far heavier than a view).
+  final Duration chatInterval;
 
   /// Delay of a board refresh after an event (not restarted by later ones).
   final Duration boardDelay;
@@ -1033,9 +1037,9 @@ class PowerTuning {
   /// Time in the background before the hosts that push are disconnected.
   final Duration suspendAfter;
 
-  static const low = PowerTuning(viewInterval: Duration(milliseconds: 600), boardDelay: Duration(seconds: 1), mailPoll: Duration(seconds: 15), suspendAfter: Duration(minutes: 1));
-  static const medium = PowerTuning(viewInterval: Duration(milliseconds: 1500), boardDelay: Duration(seconds: 3), mailPoll: Duration(seconds: 30), suspendAfter: Duration(seconds: 15));
-  static const high = PowerTuning(viewInterval: Duration(seconds: 3), boardDelay: Duration(seconds: 6), mailPoll: Duration(seconds: 60), suspendAfter: Duration(seconds: 3));
+  static const low = PowerTuning(viewInterval: Duration(milliseconds: 600), chatInterval: Duration(seconds: 2), boardDelay: Duration(seconds: 1), mailPoll: Duration(seconds: 15), suspendAfter: Duration(minutes: 1));
+  static const medium = PowerTuning(viewInterval: Duration(milliseconds: 1500), chatInterval: Duration(seconds: 4), boardDelay: Duration(seconds: 3), mailPoll: Duration(seconds: 30), suspendAfter: Duration(seconds: 15));
+  static const high = PowerTuning(viewInterval: Duration(seconds: 3), chatInterval: Duration(seconds: 8), boardDelay: Duration(seconds: 6), mailPoll: Duration(seconds: 60), suspendAfter: Duration(seconds: 3));
 
   static PowerTuning of(BatterySaver level) => switch (level) {
     BatterySaver.low => low,

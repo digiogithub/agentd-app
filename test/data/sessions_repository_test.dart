@@ -65,6 +65,8 @@ void main() {
   late Map<String, Object?> view;
   final subs = <StreamSubscription<Object?>>[];
 
+  var chatInterval = Duration.zero;
+
   LiveSessionsRepository make({HostCapabilities? caps}) {
     hosts = StubHosts([onlineHost('h', caps ?? testCaps())], {'h': shell});
     clients = AgentdClients(hosts);
@@ -75,6 +77,7 @@ void main() {
       muxPoll: const Duration(milliseconds: 40),
       refreshDebounce: const Duration(milliseconds: 5),
       promptRetry: const Duration(milliseconds: 5),
+      chatInterval: chatInterval,
     );
   }
 
@@ -100,6 +103,7 @@ void main() {
       c.ok(view);
     });
     d.answer('view_ack', {'revision': 9});
+    chatInterval = Duration.zero;
     repo = make();
   });
 
@@ -205,7 +209,7 @@ void main() {
     expect(views.last.items.map((i) => i.role), [ChatRole.user, ChatRole.reasoning, ChatRole.tool]);
     expect(views.last.items.map((i) => i.id), ['u1', 'r1', 't1']);
     expect(views.last.items[2].running, isTrue);
-    expect(d.lastArgs('chat'), {'name': 'claude@webapp', 'limit': 300});
+    expect(d.lastArgs('chat'), {'name': 'claude@webapp', 'limit': 120});
     // The pending question still comes from the view.
     expect(views.last.session.pending!.kind, PendingKind.permission);
 
@@ -214,6 +218,28 @@ void main() {
     bus!.line(ev('view.changed', session: 'claude@webapp', data: {'revision': 10}));
     await eventually(() => views.last.revision == 10);
     expect(views.last.items.map((i) => i.id), ['u1', 'r1', 't1']);
+  });
+
+  test('view feed: op chat at most once per chatInterval, the last change still arrives', () async {
+    chatInterval = const Duration(milliseconds: 1500);
+    repo.dispose();
+    repo = make();
+    d.answer('info', {'host': 'h', 'version': '0.14.0', 'pid': 1, 'epoch': 'ep1', 'features': ['chat']});
+    var n = 0;
+    d.on('chat', (c) => c.ok({'name': 'claude@webapp', 'source': 'transcript', 'status': 'working', 'epoch': 'ep1', 'revision': 9, 'items': [{'id': 'a${++n}', 'kind': 'agent', 'text': 'paso $n'}]}));
+    final l = await until((l) => byName(l, 'claude@webapp') != null);
+    final views = <SessionView>[];
+    subs.add(repo.view(byName(l, 'claude@webapp')!).listen(views.add));
+    await eventually(() => views.isNotEmpty);
+    expect(views.last.items.single.text, 'paso 1');
+    view = viewJson(revision: 10);
+    bus!.line(ev('view.changed', session: 'claude@webapp', data: {'revision': 10}));
+    await eventually(() => views.last.revision == 10);
+    expect(d.requests.where((r) => r['op'] == 'chat'), hasLength(1));
+    expect(views.last.items.single.text, 'paso 1');
+    // After the interval the entries are fetched once more, the view unchanged.
+    await eventually(() => views.last.items.single.text == 'paso 2');
+    expect(d.requests.where((r) => r['op'] == 'chat'), hasLength(2));
   });
 
   test('view feed: without the chat feature the view lines are grouped here', () async {

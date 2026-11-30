@@ -67,7 +67,8 @@ class LiveSessionsRepository implements SessionsRepository {
     this._viewInterval,
     this._power,
     this.viewLines = 300,
-    this.chatLimit = 300,
+    this.chatLimit = 120,
+    this._chatInterval,
     this.promptRetry = const Duration(seconds: 2),
     this.promptWait = const Duration(seconds: 90),
     this.terminateWait = const Duration(seconds: 5),
@@ -84,6 +85,10 @@ class LiveSessionsRepository implements SessionsRepository {
   /// over the battery saver level.
   Duration get viewInterval => _viewInterval ?? (_power ?? _defaultPower).tuning.viewInterval;
   final Duration? _viewInterval;
+
+  /// Shortest time between two op chat requests of one open session.
+  Duration get chatInterval => _chatInterval ?? (_power ?? _defaultPower).tuning.chatInterval;
+  final Duration? _chatInterval;
   final PowerControl? _power;
   static final _defaultPower = PowerControl();
 
@@ -914,7 +919,14 @@ class _Feed {
         }
         _fetchedAt = DateTime.now();
         final v = await host.client.view(base.name, sinceRevision: _revision, epoch: _epoch, linesLimit: repo.viewLines, markup: true);
-        apply(v, chat: v.notModified ? null : await _chat(host));
+        final due = _chatDue;
+        _chatDue = false;
+        final chat = v.notModified && !due ? null : await _chat(host);
+        if (v.notModified) {
+          if (chat != null) _emitChat(chat);
+        } else {
+          apply(v, chat: chat);
+        }
       } while (_again && listeners.isNotEmpty);
     } catch (e) {
       if (last == null) {
@@ -933,6 +945,23 @@ class _Feed {
   /// grouped here instead.
   Future<List<ChatItem>?> _chat(_AgentdHost host) async {
     if (!await repo._daemonChat(base.hostId)) return null;
+    // At most one request per [chatInterval]: a later one fetches what
+    // changed meanwhile, even when the view did not change again.
+    final at = _chatAt;
+    final now = DateTime.now();
+    if (at != null) {
+      final wait = repo.chatInterval - now.difference(at);
+      if (wait > Duration.zero) {
+        _chatLater ??= Timer(wait, () {
+          _chatLater = null;
+          if (listeners.isEmpty) return;
+          _chatDue = true;
+          refresh();
+        });
+        return null;
+      }
+    }
+    _chatAt = now;
     try {
       return chatItemsFromChat((await host.client.chat(base.name, limit: repo.chatLimit)).items);
     } catch (_) {
@@ -944,6 +973,21 @@ class _Feed {
   /// answer, a failed chat request) keeps them instead of switching to the
   /// screen grouping for one refresh.
   List<ChatItem>? _lastChat;
+  DateTime? _chatAt;
+  Timer? _chatLater;
+  bool _chatDue = false;
+
+  /// New op chat entries for an unchanged view.
+  void _emitChat(List<ChatItem> chat) {
+    final l = last;
+    if (l == null) return;
+    _lastChat = chat;
+    final sv = SessionView(session: l.session, items: chat, inputText: l.inputText, ghost: l.ghost, revision: l.revision, epoch: l.epoch);
+    last = sv;
+    for (final c in [...listeners]) {
+      c.add(sv);
+    }
+  }
 
   void apply(AgentdView v, {List<ChatItem>? chat}) {
     if (v.notModified) return;
