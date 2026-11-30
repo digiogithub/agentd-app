@@ -163,7 +163,13 @@ No daemon contract change: the app reads one more optional field.
 - **Op chat** (1.14.0, agentd 0.14+, `info.features` "chat"): the open session's feed asks `chat {name,
   limit: 120}` after a view that changed, at most once per `PowerTuning.chatInterval` (2 / 4 / 8 s by
   battery saver level; a later request picks up what changed meanwhile, even with the view unchanged:
-  an answer of 500 entries weighs ~430 KB) and shows its entries instead of grouping the view
+  an answer of 500 entries weighs ~430 KB). With agentd 0.14.1 or later (`info.version`; no feature flag) the
+  request is conditional and incremental (1.15.0): `since_digest` (the last answer's `digest`;
+  `not_modified` keeps the entries), `after` (`chatAfter`: the last entry with an id before the first
+  running or live one; a `partial` answer replaces what follows it, `mergeChat`) and `output_max:
+  2048` (tool output keeps its tail, the call its head, `truncated`). Opening a cut card fetches it
+  whole (`chat {name, id}`, `SessionsRepository.fullChatItem`). A daemon that still answers
+  `invalid ... unknown field` is remembered and gets plain requests and shows its entries instead of grouping the view
   lines (`chatItemsFromChat`). The daemon reads the Claude Code / Codex transcript file when it can
   (tool output always in its call, agent CommonMark whose fences become `kChatCodeFence`, reasoning
   as `ChatRole.reasoning`, a folded card) and else groups the screen with the rules above. Stable

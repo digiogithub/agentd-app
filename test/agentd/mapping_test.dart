@@ -349,4 +349,54 @@ void main() {
       expect(items[7].id, isNull);
     });
   });
+
+  group('incremental op chat (agentd 0.14.1)', () {
+    test('agentdAtLeast', () {
+      expect(agentdAtLeast('0.14.1', 0, 14, 1), isTrue);
+      expect(agentdAtLeast('v0.15.0-3-gabc', 0, 14, 1), isTrue);
+      expect(agentdAtLeast('1.0.0', 0, 14, 1), isTrue);
+      expect(agentdAtLeast('0.14.0', 0, 14, 1), isFalse);
+      expect(agentdAtLeast('0.9.9', 0, 14, 1), isFalse);
+      expect(agentdAtLeast('', 0, 14, 1), isFalse);
+      expect(agentdAtLeast('dev', 0, 14, 1), isFalse);
+    });
+
+    test('chatAfter: last settled entry with an id before the first running or live one', () {
+      expect(chatAfter(const []), isNull);
+      expect(chatAfter(const [AgentdChatItem(kind: 'user', id: 'a'), AgentdChatItem(kind: 'agent', id: 'b')]), 'b');
+      expect(
+        chatAfter(const [
+          AgentdChatItem(kind: 'user', id: 'a'),
+          AgentdChatItem(kind: 'agent'),
+          AgentdChatItem(kind: 'tool', id: 't', running: true),
+          AgentdChatItem(kind: 'agent', id: 'c'),
+        ]),
+        'a',
+      );
+      expect(chatAfter(const [AgentdChatItem(kind: 'agent', live: true, id: 'x')]), isNull);
+    });
+
+    test('mergeChat keeps up to after and replaces the rest; a full answer replaces all', () {
+      const old = [AgentdChatItem(kind: 'user', id: 'a'), AgentdChatItem(kind: 'agent', id: 'b'), AgentdChatItem(kind: 'tool', id: 't', running: true)];
+      const partial = AgentdChat(name: 'n', source: 'transcript', partial: true, items: [AgentdChatItem(kind: 'tool', id: 't', ok: true), AgentdChatItem(kind: 'agent', id: 'c')]);
+      expect(mergeChat(old, partial, 'b').map((i) => i.id), ['a', 'b', 't', 'c']);
+      expect(mergeChat(old, partial, 'gone').map((i) => i.id), ['t', 'c']);
+      const full = AgentdChat(name: 'n', source: 'transcript', items: [AgentdChatItem(kind: 'agent', id: 'z')]);
+      expect(mergeChat(old, full, 'b').map((i) => i.id), ['z']);
+    });
+
+    test('client sends the 0.14.1 args only when given and parses digest, partial, truncated', () async {
+      final d = FakeDaemon();
+      final c = AgentdClient(d.dial, timeout: const Duration(seconds: 2));
+      d.answer('chat', {'name': 'a', 'source': 'transcript', 'digest': 'd2', 'partial': true, 'items': [{'kind': 'tool', 'id': 't', 'truncated': true}]});
+      final r = await c.chat('a', limit: 120, sinceDigest: 'd1', after: 'b', outputMax: 2048);
+      expect(d.lastArgs('chat'), {'name': 'a', 'limit': 120, 'since_digest': 'd1', 'after': 'b', 'output_max': 2048});
+      expect((r.digest, r.partial, r.notModified, r.items.single.truncated), ('d2', true, false, true));
+      expect(chatItemsFromChat(r.items).single.truncated, isTrue);
+      await c.chat('a', id: 't');
+      expect(d.lastArgs('chat'), {'name': 'a', 'id': 't'});
+      d.answer('chat', {'name': 'a', 'source': 'transcript', 'digest': 'd2', 'not_modified': true, 'items': []});
+      expect((await c.chat('a', sinceDigest: 'd2')).notModified, isTrue);
+    });
+  });
 }

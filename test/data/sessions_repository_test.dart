@@ -242,6 +242,59 @@ void main() {
     expect(d.requests.where((r) => r['op'] == 'chat'), hasLength(2));
   });
 
+  test('view feed: agentd 0.14.1 chat is conditional, incremental and capped', () async {
+    d.answer('info', {'host': 'h', 'version': '0.14.1', 'pid': 1, 'epoch': 'ep1', 'features': ['chat']});
+    final args = <Map<String, Object?>>[];
+    d.on('chat', (c) {
+      args.add(Map.of(c.args));
+      Map<String, Object?> r(List<Object?> items, {String digest = 'd', bool partial = false, bool nm = false}) =>
+          {'name': 'claude@webapp', 'source': 'transcript', 'status': 'working', 'epoch': 'ep1', 'revision': 9, 'digest': digest, 'partial': partial, 'not_modified': nm, 'items': items};
+      if (c.args['id'] == 't1') return c.ok(r([{'id': 't1', 'kind': 'tool', 'title': 'Bash(ls)', 'text': 'todo el texto'}]));
+      switch (args.length) {
+        case 1:
+          return c.ok(r([{'id': 'u1', 'kind': 'user', 'text': 'hola'}, {'id': 't1', 'kind': 'tool', 'title': 'Bash(ls)', 'text': '…cola', 'truncated': true, 'running': true}], digest: 'd1'));
+        case 2:
+          return c.ok(r([{'id': 't1', 'kind': 'tool', 'title': 'Bash(ls)', 'text': '…cola', 'ok': true}, {'id': 'a1', 'kind': 'agent', 'text': 'listo'}], digest: 'd2', partial: true));
+        default:
+          return c.ok(r([], digest: 'd2', nm: true));
+      }
+    });
+    final l = await until((l) => byName(l, 'claude@webapp') != null);
+    final s = byName(l, 'claude@webapp')!;
+    final views = <SessionView>[];
+    subs.add(repo.view(s).listen(views.add));
+    await eventually(() => views.isNotEmpty);
+    expect(args.first, {'name': 'claude@webapp', 'limit': 120, 'output_max': 2048});
+    expect(views.last.items[1].truncated, isTrue);
+
+    view = viewJson(revision: 10);
+    bus!.line(ev('view.changed', session: 'claude@webapp', data: {'revision': 10}));
+    await eventually(() => views.last.items.length == 3);
+    expect(args[1], {'name': 'claude@webapp', 'limit': 120, 'since_digest': 'd1', 'after': 'u1', 'output_max': 2048});
+    expect(views.last.items.map((i) => i.id), ['u1', 't1', 'a1']);
+
+    view = viewJson(revision: 11);
+    bus!.line(ev('view.changed', session: 'claude@webapp', data: {'revision': 11}));
+    await eventually(() => views.last.revision == 11);
+    expect(args[2]['since_digest'], 'd2');
+    expect(args[2]['after'], 'a1');
+    expect(views.last.items.map((i) => i.id), ['u1', 't1', 'a1']);
+
+    expect((await repo.fullChatItem(s, 't1'))!.text, 'ls\ntodo el texto');
+  });
+
+  test('view feed: a 0.14.1 daemon that refuses the new args gets plain requests', () async {
+    d.answer('info', {'host': 'h', 'version': '0.14.1', 'pid': 1, 'epoch': 'ep1', 'features': ['chat']});
+    d.on('chat', (c) => c.args.containsKey('output_max')
+        ? c.fail('invalid chat args: json: unknown field "output_max"', code: 'invalid')
+        : c.ok({'name': 'claude@webapp', 'source': 'screen', 'status': 'idle', 'epoch': 'ep1', 'revision': 9, 'items': [{'kind': 'agent', 'text': 'hola'}]}));
+    final l = await until((l) => byName(l, 'claude@webapp') != null);
+    final views = <SessionView>[];
+    subs.add(repo.view(byName(l, 'claude@webapp')!).listen(views.add));
+    await eventually(() => views.isNotEmpty && views.last.items.length == 1 && views.last.items.single.text == 'hola');
+    expect(d.lastArgs('chat'), {'name': 'claude@webapp', 'limit': 120});
+  });
+
   test('view feed: without the chat feature the view lines are grouped here', () async {
     final l = await until((l) => byName(l, 'claude@webapp') != null);
     final views = <SessionView>[];

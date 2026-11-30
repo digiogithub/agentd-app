@@ -139,4 +139,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pienso en los tests'), findsOneWidget);
   });
+
+  testWidgets('a cut tool output is fetched whole when it opens', (tester) async {
+    final fakes = Fakes();
+    fakes.sessions.fullItems['t1'] = const ChatItem(role: ChatRole.tool, title: 'Bash', text: 'ls\ntodo el texto', id: 't1');
+    await _pumpChat(tester, fakes: fakes, items: const [ChatItem(role: ChatRole.tool, title: 'Bash', text: 'ls\n…cola', id: 't1', truncated: true)]);
+    await tester.tap(find.text('Bash'));
+    await tester.pumpAndSettle();
+    expect(find.text('ls\ntodo el texto'), findsOneWidget);
+    expect(find.text('ls\n…cola'), findsNothing);
+  });
 }

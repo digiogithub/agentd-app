@@ -395,7 +395,7 @@ enum ChatRole { user, agent, reasoning, tool, system }
 const kChatCodeFence = '````';
 
 class ChatItem {
-  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta, this.running = false, this.id});
+  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta, this.running = false, this.id, this.truncated = false});
   final ChatRole role;
 
   /// user: the prompt. agent: chat markup, with code blocks between
@@ -414,6 +414,10 @@ class ChatItem {
   /// Stable id of an entry read from the harness's transcript (op chat), to
   /// keep its folded state across refreshes; null for screen entries.
   final String? id;
+
+  /// The daemon cut a long output or call ([SessionsRepository.fullChatItem]
+  /// fetches it whole).
+  final bool truncated;
 }
 
 class SessionView {
@@ -637,6 +641,10 @@ abstract class SessionsRepository {
   Future<void> choose(AgentSession s, SessionOption option, {required int revision, required String epoch});
   Future<void> keys(AgentSession s, List<String> keys); // abstract names: enter esc tab up down ctrl-c ...
   Future<void> interrupt(AgentSession s);
+
+  /// The whole entry [id] of [s]'s chat when the one shown was cut
+  /// ([ChatItem.truncated], op chat `output_max`); null when it is gone.
+  Future<ChatItem?> fullChatItem(AgentSession s, String id);
 
   /// Whether [uploadImage] can reach [s]'s host: through the daemon (op
   /// upload, agentd 0.12+) or the host's shell (SSH).

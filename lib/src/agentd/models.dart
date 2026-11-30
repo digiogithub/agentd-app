@@ -773,7 +773,7 @@ Map<String, String> jsonStrMap(Object? v) => _strMap(v);
 /// (`Bash(go test ./...)`), [call] the whole call when longer, [text] its
 /// output. Agent [text] is CommonMark.
 class AgentdChatItem {
-  const AgentdChatItem({required this.kind, this.id = '', this.title = '', this.call = '', this.meta = '', this.text = '', this.ok, this.tool = '', this.running = false, this.live = false});
+  const AgentdChatItem({required this.kind, this.id = '', this.title = '', this.call = '', this.meta = '', this.text = '', this.ok, this.tool = '', this.running = false, this.live = false, this.truncated = false});
   factory AgentdChatItem.fromJson(Json j) => AgentdChatItem(
     id: _str(j['id']),
     kind: _str(j['kind']),
@@ -785,6 +785,7 @@ class AgentdChatItem {
     tool: _str(j['tool']),
     running: _bool(j['running']),
     live: _bool(j['live']),
+    truncated: _bool(j['truncated']),
   );
   final String id;
   final String kind;
@@ -796,12 +797,13 @@ class AgentdChatItem {
   final String tool;
   final bool running;
   final bool live;
+  final bool truncated;
 }
 
 /// Answer of op `chat`: [source] `transcript` (the harness's own file) or
 /// `screen` (built from the view by the daemon).
 class AgentdChat {
-  const AgentdChat({required this.name, required this.source, this.format = '', this.status = '', this.epoch = '', this.revision = 0, this.items = const [], this.more = false});
+  const AgentdChat({required this.name, required this.source, this.format = '', this.status = '', this.epoch = '', this.revision = 0, this.items = const [], this.more = false, this.digest = '', this.notModified = false, this.partial = false});
   factory AgentdChat.fromJson(Json j) => AgentdChat(
     name: _str(j['name']),
     source: _str(j['source']),
@@ -811,6 +813,9 @@ class AgentdChat {
     revision: _int(j['revision']),
     items: [for (final i in _list(j['items'])) AgentdChatItem.fromJson(_map(i))],
     more: _bool(j['more']),
+    digest: _str(j['digest']),
+    notModified: _bool(j['not_modified']),
+    partial: _bool(j['partial']),
   );
   final String name;
   final String source;
@@ -820,4 +825,13 @@ class AgentdChat {
   final int revision;
   final List<AgentdChatItem> items;
   final bool more;
+
+  /// Identifies this answer (agentd 0.14.1+): sent back as `since_digest`.
+  final String digest;
+
+  /// Nothing changed since `since_digest`: no items.
+  final bool notModified;
+
+  /// The items are only the entries after `after`.
+  final bool partial;
 }

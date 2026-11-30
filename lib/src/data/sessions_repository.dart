@@ -68,6 +68,7 @@ class LiveSessionsRepository implements SessionsRepository {
     this._power,
     this.viewLines = 300,
     this.chatLimit = 120,
+    this.chatOutputMax = 2048,
     this._chatInterval,
     this.promptRetry = const Duration(seconds: 2),
     this.promptWait = const Duration(seconds: 90),
@@ -108,6 +109,14 @@ class LiveSessionsRepository implements SessionsRepository {
   /// Newest chat entries fetched with op chat (agentd 0.14+) for an open
   /// session.
   final int chatLimit;
+
+  /// Bytes kept of each tool entry's output and call in op chat answers
+  /// (agentd 0.14.1+); the whole entry is fetched when it is opened.
+  final int chatOutputMax;
+
+  /// Hosts whose daemon refused the agentd 0.14.1 op chat args: plain
+  /// requests from then on.
+  final Set<String> _chatPlain = {};
 
   /// First prompt of a launched agentd session: retried every [promptRetry]
   /// (while the agent starts) for at most [promptWait].
@@ -481,6 +490,22 @@ class LiveSessionsRepository implements SessionsRepository {
 
   /// The daemon serves op chat (`info.features` "chat", agentd 0.14+).
   Future<bool> _daemonChat(String hostId) async => (await _info(hostId))?.has('chat') ?? false;
+
+  /// Op chat takes since_digest / after / output_max / id (agentd 0.14.1+).
+  Future<bool> _chatIncremental(String hostId) async =>
+      !_chatPlain.contains(hostId) && agentdAtLeast((await _info(hostId))?.version ?? '', 0, 14, 1);
+
+  @override
+  Future<ChatItem?> fullChatItem(AgentSession s, String id) async {
+    if (s.source != SessionSource.agentd || !await _chatIncremental(s.hostId)) return null;
+    try {
+      final c = await _clientOf(s);
+      final r = await c.chat(s.name, id: id);
+      return chatItemsFromChat(r.items).where((i) => i.id == id).firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// The daemon's `info`, cached 30 s (null without agentd or on failure
   /// with nothing cached).
@@ -962,12 +987,39 @@ class _Feed {
       }
     }
     _chatAt = now;
+    final incremental = await repo._chatIncremental(base.hostId);
     try {
-      return chatItemsFromChat((await host.client.chat(base.name, limit: repo.chatLimit)).items);
+      if (!incremental) {
+        _raw = (await host.client.chat(base.name, limit: repo.chatLimit)).items;
+        return chatItemsFromChat(_raw);
+      }
+      // Only what changed: nothing when the answer would be the same, else
+      // the entries after the last settled one, long outputs cut.
+      final after = chatAfter(_raw);
+      final r = await host.client.chat(base.name, limit: repo.chatLimit, sinceDigest: _digest, after: after, outputMax: repo.chatOutputMax);
+      _digest = r.digest;
+      if (r.notModified) return null;
+      final merged = mergeChat(_raw, r, after);
+      _raw = merged.length > repo.chatLimit * 2 ? merged.sublist(merged.length - repo.chatLimit * 2) : merged;
+      return chatItemsFromChat(_raw);
+    } on AgentdError catch (e) {
+      if (incremental && e.code == AgentdErrorCode.invalid && e.message.contains('unknown field')) {
+        repo._chatPlain.add(base.hostId);
+        _digest = '';
+        _chatAt = null;
+        _chatDue = true;
+        _again = true;
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
+
+  /// The op chat entries as the daemon sent them (merged across partial
+  /// answers) and the digest of the last answer.
+  List<AgentdChatItem> _raw = const [];
+  String _digest = '';
 
   /// The last op chat entries: a view applied without them (a conflict
   /// answer, a failed chat request) keeps them instead of switching to the

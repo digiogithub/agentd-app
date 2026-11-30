@@ -636,7 +636,7 @@ ChatItem? _fromChat(AgentdChatItem it) {
       return ChatItem(role: ChatRole.system, text: it.text.trim(), id: id);
     case 'reasoning':
       final t = _fences(it.text).trim();
-      return t.isEmpty ? null : ChatItem(role: ChatRole.reasoning, text: t, id: id);
+      return t.isEmpty ? null : ChatItem(role: ChatRole.reasoning, text: t, id: id, truncated: it.truncated);
     case 'tool':
       // title: `Name(first line of the argument…)` or `Name`; call: the whole
       // call when it spans several lines, with or without the `Name(` head.
@@ -662,6 +662,7 @@ ChatItem? _fromChat(AgentdChatItem it) {
         meta: it.meta.isNotEmpty ? it.meta : _summary(out.split('\n').first),
         running: it.running,
         id: id,
+        truncated: it.truncated,
       );
     default:
       final t = _fences(it.text).trim();
@@ -671,3 +672,38 @@ ChatItem? _fromChat(AgentdChatItem it) {
 
 /// CommonMark fences (with their info string) -> [kChatCodeFence] lines.
 String _fences(String md) => [for (final l in md.split('\n')) _mdFence.hasMatch(l) ? kChatCodeFence : l].join('\n');
+
+/// Whether agentd [version] (`0.14.1`, `v0.14.1-3-gabc`) is at least
+/// [major].[minor].[patch]. Unparsable versions are not.
+bool agentdAtLeast(String version, int major, int minor, int patch) {
+  final m = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)').firstMatch(version.trim());
+  if (m == null) return false;
+  final v = [for (var i = 1; i <= 3; i++) int.parse(m.group(i)!)];
+  final want = [major, minor, patch];
+  for (var i = 0; i < 3; i++) {
+    if (v[i] != want[i]) return v[i] > want[i];
+  }
+  return true;
+}
+
+/// The `after` of an incremental op chat request: the id of the last entry
+/// before the first running or live one that has an id and is neither
+/// running nor live. Null: ask for everything.
+String? chatAfter(List<AgentdChatItem> items) {
+  var end = items.indexWhere((i) => i.running || i.live);
+  if (end < 0) end = items.length;
+  for (var i = end - 1; i >= 0; i--) {
+    final it = items[i];
+    if (it.id.isNotEmpty && !it.running && !it.live) return it.id;
+  }
+  return null;
+}
+
+/// [old] entries merged with an op chat answer [r] asked with [after]: a
+/// partial answer replaces what follows [after]; else the answer is all.
+List<AgentdChatItem> mergeChat(List<AgentdChatItem> old, AgentdChat r, String? after) {
+  if (!r.partial || after == null) return r.items;
+  final i = old.indexWhere((e) => e.id == after);
+  if (i < 0) return r.items;
+  return [...old.sublist(0, i + 1), ...r.items];
+}

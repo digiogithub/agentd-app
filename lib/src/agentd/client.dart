@@ -119,9 +119,20 @@ class AgentdClient {
 
   /// Session [name]'s conversation as chat entries (op chat, agentd 0.14+,
   /// `info.features` "chat"): the newest [limit] (daemon default 500, at most
-  /// 2000).
-  Future<AgentdChat> chat(String name, {int? limit}) async =>
-      AgentdChat.fromJson(await _callMap('chat', {'name': name, if (limit != null && limit > 0) 'limit': limit}));
+  /// 2000). agentd 0.14.1+ (older daemons reject these args, code `invalid`):
+  /// [sinceDigest] answers `not_modified` when nothing changed, [after] only
+  /// the entries after that id (`partial`), [outputMax] caps each tool
+  /// entry's text and call (`truncated`), [id] answers that entry whole.
+  Future<AgentdChat> chat(String name, {int? limit, String? sinceDigest, String? after, int? outputMax, String? id}) async => AgentdChat.fromJson(
+    await _callMap('chat', {
+      'name': name,
+      if (limit != null && limit > 0) 'limit': limit,
+      if (sinceDigest != null && sinceDigest.isNotEmpty) 'since_digest': sinceDigest,
+      if (after != null && after.isNotEmpty) 'after': after,
+      if (outputMax != null && outputMax > 0) 'output_max': outputMax,
+      if (id != null && id.isNotEmpty) 'id': id,
+    }),
+  );
 
   // ---- Sessions ----
 

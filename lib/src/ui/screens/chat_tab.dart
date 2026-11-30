@@ -349,6 +349,9 @@ class _ChatTabState extends ConsumerState<ChatTab> {
     );
   }
 
+  /// The whole entry of a cut tool output (op chat `output_max`).
+  Future<ChatItem?> _fullItem(String id) => ref.read(sessionsRepositoryProvider).fullChatItem(widget.session, id);
+
   @override
   Widget build(BuildContext context) {
     final view = widget.view;
@@ -368,7 +371,7 @@ class _ChatTabState extends ConsumerState<ChatTab> {
       }
       // Transcript entries keep their folded state across refreshes.
       final id = items[i].id;
-      children.add(ChatItemView(key: id == null ? null : ValueKey('chat-$id'), item: items[i]));
+      children.add(ChatItemView(key: id == null ? null : ValueKey('chat-$id'), item: items[i], full: _fullItem));
     }
     if (pending != null) {
       if (children.isNotEmpty) children.add(const SizedBox(height: 14));
@@ -547,8 +550,11 @@ String errorReason(Object e) {
 
 /// One transcript entry.
 class ChatItemView extends StatelessWidget {
-  const ChatItemView({super.key, required this.item});
+  const ChatItemView({super.key, required this.item, this.full});
   final ChatItem item;
+
+  /// Fetches the whole entry when a cut one ([ChatItem.truncated]) opens.
+  final Future<ChatItem?> Function(String id)? full;
 
   @override
   Widget build(BuildContext context) {
@@ -592,7 +598,7 @@ class ChatItemView extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: width * 0.92),
-            child: ToolItemView(item: item),
+            child: ToolItemView(item: item, full: full),
           ),
         );
       case ChatRole.system:
@@ -605,8 +611,9 @@ class ChatItemView extends StatelessWidget {
 
 /// Tool call: collapsible when it has output, a plain row otherwise.
 class ToolItemView extends StatefulWidget {
-  const ToolItemView({super.key, required this.item});
+  const ToolItemView({super.key, required this.item, this.full});
   final ChatItem item;
+  final Future<ChatItem?> Function(String id)? full;
 
   @override
   State<ToolItemView> createState() => _ToolItemViewState();
@@ -615,9 +622,34 @@ class ToolItemView extends StatefulWidget {
 class _ToolItemViewState extends State<ToolItemView> {
   bool _open = false;
 
+  /// The whole text of a cut entry, once fetched.
+  String? _fullText;
+  bool _loading = false;
+
+  @override
+  void didUpdateWidget(ToolItemView old) {
+    super.didUpdateWidget(old);
+    if (old.item.text != widget.item.text) _fullText = null;
+  }
+
+  Future<void> _toggle() async {
+    setState(() => _open = !_open);
+    final item = widget.item;
+    final id = item.id;
+    if (!_open || !item.truncated || id == null || _fullText != null || _loading || widget.full == null) return;
+    setState(() => _loading = true);
+    final whole = await widget.full!(id);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (whole != null) _fullText = whole.text;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final text = _fullText ?? item.text;
     final hasBody = item.text.trim().isNotEmpty;
     final reasoning = item.role == ChatRole.reasoning;
     final name = item.title ?? (reasoning ? 'Razonamiento' : 'herramienta');
@@ -672,19 +704,20 @@ class _ToolItemViewState extends State<ToolItemView> {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: hasBody ? () => setState(() => _open = !_open) : null,
+          onTap: hasBody ? _toggle : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 head,
+                if (_open && _loading) const LinearProgressIndicator(key: ValueKey('tool-loading'), minHeight: 2),
                 if (_open && hasBody)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: reasoning
-                        ? Text(item.text, style: AppFonts.inter(size: 13, color: AppColors.muted, height: 1.45).copyWith(fontStyle: FontStyle.italic))
-                        : Text(item.text, style: AppFonts.mono(size: 11.5, color: AppColors.muted, height: 1.45)),
+                        ? Text(text, style: AppFonts.inter(size: 13, color: AppColors.muted, height: 1.45).copyWith(fontStyle: FontStyle.italic))
+                        : Text(text, style: AppFonts.mono(size: 11.5, color: AppColors.muted, height: 1.45)),
                   ),
               ],
             ),

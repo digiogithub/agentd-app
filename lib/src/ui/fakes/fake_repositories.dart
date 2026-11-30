@@ -297,6 +297,12 @@ class FakeSessionsRepository implements SessionsRepository {
   /// When set, [uploadImage] fails with this error (to test error handling).
   Object? uploadError;
 
+  /// Whole entries answered by [fullChatItem] (by id); else the shown one.
+  final Map<String, ChatItem> fullItems = {};
+
+  @override
+  Future<ChatItem?> fullChatItem(AgentSession s, String id) async => fullItems[id] ?? _items[s.key]?.where((i) => i.id == id).firstOrNull;
+
   /// Hosts whose uploads are refused by [canUploadImages] (relay host with
   /// an older daemon).
   final Set<String> noUploads = {};
