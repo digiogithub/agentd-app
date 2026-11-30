@@ -160,6 +160,14 @@ No daemon contract change: the app reads one more optional field.
     `core/contracts.dart`) inside the agent item: text minus the bullet, or minus at most two
     leading spaces. A blank line followed by code stays in the block; a non-code line right under
     code (a lone `}`) belongs to it; a blank line followed by prose closes it.
+- **Op chat** (1.14.0, agentd 0.14+, `info.features` "chat"): the open session's feed asks `chat {name,
+  limit: 300}` after every view that changed and shows its entries instead of grouping the view
+  lines (`chatItemsFromChat`). The daemon reads the Claude Code / Codex transcript file when it can
+  (tool output always in its call, agent CommonMark whose fences become `kChatCodeFence`, reasoning
+  as `ChatRole.reasoning`, a folded card) and else groups the screen with the rules above. Stable
+  `ChatItem.id`s key the widgets, so a card stays open across refreshes. A failed chat request keeps
+  the last entries; a daemon without the feature keeps the local grouping. The pending question,
+  status and input still come from the view.
 - **Rendering**: `parseChatSegments` yields `CodeSegment` (also for a block still open); `ChatCodeBlock`
   (`ui/chat/chat_table_view.dart`) draws it monospace, no markup, horizontal scroll, `Copiar código`.
 

@@ -461,7 +461,7 @@ List<ChatItem> chatItemsFromLines(List<AgentdViewLine> lines, {String? harness, 
         buf.add(output ? _dedent(text, 5) : _dedent(text, 2));
       case ChatRole.user:
         buf.add(text.trim());
-      case ChatRole.agent || ChatRole.system || null:
+      case ChatRole.agent || ChatRole.reasoning || ChatRole.system || null:
         role = ChatRole.agent;
         addAgent(_dedent(md, 2), _dedent(text, 2), l.code);
     }
@@ -613,3 +613,60 @@ AgentSession withStatus(AgentSession s, {AgentStatus? status, bool? attention, i
   pending: status == null || status == AgentStatus.waiting ? s.pending : null,
   detail: s.detail,
 );
+
+// A CommonMark fence line (```go, ~~~).
+final RegExp _mdFence = RegExp(r'^\s{0,3}(```|~~~)');
+// `Bash(go test ./...)`: the tool name and the call's arguments.
+final RegExp _titleCall = RegExp(r'^([^(\s][^(]{0,80})\(([\s\S]*?)\)?$');
+
+/// Op chat entries -> chat items. Agent and reasoning text: CommonMark code
+/// fences become [kChatCodeFence] lines. Tool: [ChatItem.title] the tool
+/// name, [ChatItem.text] the call's arguments then the output, as for
+/// [chatItemsFromLines]. Unknown kinds are agent prose.
+List<ChatItem> chatItemsFromChat(List<AgentdChatItem> items) => [
+  for (final it in items) ?_fromChat(it),
+];
+
+ChatItem? _fromChat(AgentdChatItem it) {
+  final id = it.id.isEmpty ? null : it.id;
+  switch (it.kind) {
+    case 'user':
+      return ChatItem(role: ChatRole.user, text: it.text.trim(), id: id);
+    case 'system':
+      return ChatItem(role: ChatRole.system, text: it.text.trim(), id: id);
+    case 'reasoning':
+      final t = _fences(it.text).trim();
+      return t.isEmpty ? null : ChatItem(role: ChatRole.reasoning, text: t, id: id);
+    case 'tool':
+      final call = it.call.isNotEmpty ? it.call : it.title;
+      final m = _titleCall.firstMatch(call.split('\n').first);
+      final name = it.tool.isNotEmpty ? it.tool : (m?.group(1)?.trim() ?? call.split('\n').first);
+      var args = call;
+      if (m != null) {
+        final first = m.group(2)!.trim();
+        final rest = call.contains('\n') ? call.substring(call.indexOf('\n') + 1) : '';
+        // A call of several lines closes its parenthesis on the last one.
+        final tail = rest.endsWith(')') ? rest.substring(0, rest.length - 1) : rest;
+        args = [first, if (tail.trim().isNotEmpty) tail].join('\n');
+      } else if (call == name) {
+        args = '';
+      }
+      final out = it.text.trimRight();
+      final body = [if (args.trim().isNotEmpty) args.trimRight(), if (out.isNotEmpty) out].join('\n');
+      return ChatItem(
+        role: ChatRole.tool,
+        title: name,
+        text: body,
+        ok: it.ok,
+        meta: it.meta.isNotEmpty ? it.meta : _summary(out.split('\n').first),
+        running: it.running,
+        id: id,
+      );
+    default:
+      final t = _fences(it.text).trim();
+      return t.isEmpty ? null : ChatItem(role: ChatRole.agent, text: t, id: id);
+  }
+}
+
+/// CommonMark fences (with their info string) -> [kChatCodeFence] lines.
+String _fences(String md) => [for (final l in md.split('\n')) _mdFence.hasMatch(l) ? kChatCodeFence : l].join('\n');

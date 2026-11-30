@@ -130,4 +130,13 @@ void main() {
     await _pumpChat(tester, items: const [ChatItem(role: ChatRole.tool, title: 'Bash', text: 'make build', ok: true)]);
     expect(find.byKey(const ValueKey('tool-running')), findsNothing);
   });
+
+  testWidgets('reasoning is a folded card that opens on tap', (tester) async {
+    await _pumpChat(tester, items: const [ChatItem(role: ChatRole.reasoning, text: 'Pienso en los tests', id: 'r1')]);
+    expect(find.text('Razonamiento'), findsOneWidget);
+    expect(find.text('Pienso en los tests'), findsNothing);
+    await tester.tap(find.text('Razonamiento'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pienso en los tests'), findsOneWidget);
+  });
 }

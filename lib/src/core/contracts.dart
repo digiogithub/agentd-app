@@ -387,14 +387,15 @@ class AgentSession {
   String get key => '$hostId/${source.name}/$name';
 }
 
-enum ChatRole { user, agent, tool, system }
+/// [reasoning]: the agent's thinking (op chat transcripts), shown folded.
+enum ChatRole { user, agent, reasoning, tool, system }
 
 /// Line that opens and closes a code block inside the text of an agent
 /// [ChatItem]: what is between two of them is program text, shown as is.
 const kChatCodeFence = '````';
 
 class ChatItem {
-  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta, this.running = false});
+  const ChatItem({required this.role, required this.text, this.title, this.ok, this.meta, this.running = false, this.id});
   final ChatRole role;
 
   /// user: the prompt. agent: chat markup, with code blocks between
@@ -409,6 +410,10 @@ class ChatItem {
 
   /// A tool call of a working session still waiting for its result.
   final bool running;
+
+  /// Stable id of an entry read from the harness's transcript (op chat), to
+  /// keep its folded state across refreshes; null for screen entries.
+  final String? id;
 }
 
 class SessionView {

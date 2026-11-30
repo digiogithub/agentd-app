@@ -63,6 +63,10 @@ bottom sends the text as a prompt to each picked agent at once.
 - A tool call of the agent is one card: its name, then, expanded, the whole call (also when the
   command spans several lines) and its output. Calls still being written and MCP calls are cards
   too; none of it shows as prose.
+- With agentd 0.14 or later on the host the chat comes from the agent's own transcript (Claude
+  Code, Codex): tool output always inside its card, the answer in Markdown and the agent's reasoning
+  as a folded **Razonamiento** card. While the agent works, its newest tool call shows a spinner.
+  Older daemons: the app groups what the screen shows.
 - Code in the agent's answer is a block in a monospace font, as written (no markup), that scrolls
   sideways and has a copy button. This needs agentd 0.8.2 or later on the host; older daemons
   show code as plain text.

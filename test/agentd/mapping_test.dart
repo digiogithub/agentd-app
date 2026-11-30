@@ -1,3 +1,4 @@
+import 'package:agentd_app/src/agentd/client.dart';
 import 'package:agentd_app/src/agentd/mapping.dart';
 import 'package:agentd_app/src/agentd/models.dart';
 import 'package:agentd_app/src/core/contracts.dart';
@@ -308,6 +309,40 @@ void main() {
       final items = chatItemsFromLines(tl(['● Hecho.', '❯', '›  ', '>']));
       expect(items.map((i) => i.role), [ChatRole.agent]);
       expect(items[0].text, 'Hecho.');
+    });
+  });
+
+  group('op chat entries', () {
+    test('client sends name and limit, parses the answer', () async {
+      final d = FakeDaemon();
+      final c = AgentdClient(d.dial, timeout: const Duration(seconds: 2));
+      d.answer('chat', {'name': 'a', 'source': 'screen', 'status': 'idle', 'epoch': 'e', 'revision': 3, 'more': true, 'items': [{'kind': 'agent', 'text': 'hola', 'live': true}]});
+      final r = await c.chat('a', limit: 50);
+      expect(d.lastArgs('chat'), {'name': 'a', 'limit': 50});
+      expect((r.source, r.revision, r.more, r.items.single.live), ('screen', 3, true, true));
+      await c.chat('a');
+      expect(d.lastArgs('chat'), {'name': 'a'});
+    });
+
+    test('maps kinds; agent fences become chat fences; tools keep call then output', () {
+      final items = chatItemsFromChat(const [
+        AgentdChatItem(id: 'u', kind: 'user', text: ' hola '),
+        AgentdChatItem(id: 'a', kind: 'agent', text: 'Mira:\n```go\nfunc x() {}\n```\nfin'),
+        AgentdChatItem(kind: 'reasoning', text: '  '),
+        AgentdChatItem(id: 't', kind: 'tool', title: 'Bash(go test ./...)', tool: 'Bash', meta: '4,1 s', text: 'ok\n', ok: true),
+        AgentdChatItem(kind: 'tool', title: 'Bash(cat <<EOF', call: 'Bash(cat <<EOF\nhola\nEOF)', text: 'hola'),
+        AgentdChatItem(kind: 'tool', title: 'Read', text: ''),
+        AgentdChatItem(kind: 'system', text: 'Interrumpido'),
+        AgentdChatItem(kind: 'rare', text: 'algo'),
+      ]);
+      expect(items.map((i) => i.role), [ChatRole.user, ChatRole.agent, ChatRole.tool, ChatRole.tool, ChatRole.tool, ChatRole.system, ChatRole.agent]);
+      expect(items[0].text, 'hola');
+      expect(items[1].text, 'Mira:\n$kChatCodeFence\nfunc x() {}\n$kChatCodeFence\nfin');
+      expect((items[2].title, items[2].text, items[2].meta, items[2].ok, items[2].id), ('Bash', 'go test ./...\nok', '4,1 s', true, 't'));
+      expect((items[3].title, items[3].text, items[3].meta), ('Bash', 'cat <<EOF\nhola\nEOF\nhola', 'hola'));
+      expect((items[4].title, items[4].text), ('Read', ''));
+      expect(items[1].id, 'a');
+      expect(items[5].id, isNull);
     });
   });
 }

@@ -366,7 +366,9 @@ class _ChatTabState extends ConsumerState<ChatTab> {
         final tight = items[i].role == ChatRole.tool && items[i - 1].role != ChatRole.user;
         children.add(SizedBox(height: tight ? 8 : 14));
       }
-      children.add(ChatItemView(item: items[i]));
+      // Transcript entries keep their folded state across refreshes.
+      final id = items[i].id;
+      children.add(ChatItemView(key: id == null ? null : ValueKey('chat-$id'), item: items[i]));
     }
     if (pending != null) {
       if (children.isNotEmpty) children.add(const SizedBox(height: 14));
@@ -585,7 +587,7 @@ class ChatItemView extends StatelessWidget {
             child: _AgentText(item.text),
           ),
         );
-      case ChatRole.tool:
+      case ChatRole.tool || ChatRole.reasoning:
         return Align(
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
@@ -617,7 +619,11 @@ class _ToolItemViewState extends State<ToolItemView> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final hasBody = item.text.trim().isNotEmpty;
-    final icon = item.running
+    final reasoning = item.role == ChatRole.reasoning;
+    final name = item.title ?? (reasoning ? 'Razonamiento' : 'herramienta');
+    final icon = reasoning
+        ? Icon(Icons.psychology_outlined, size: 16, color: AppColors.muted)
+        : item.running
         ? SizedBox.square(key: const ValueKey('tool-running'), dimension: 16, child: Padding(padding: const EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.muted)))
         : switch (item.ok) {
       true => Icon(Icons.check, size: 16, color: AppColors.success),
@@ -632,8 +638,8 @@ class _ToolItemViewState extends State<ToolItemView> {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              item.title ?? 'herramienta',
-              style: AppFonts.mono(size: 13, color: AppColors.secondary),
+              name,
+              style: reasoning ? AppFonts.inter(size: 13, color: AppColors.secondary) : AppFonts.mono(size: 13, color: AppColors.secondary),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -656,7 +662,7 @@ class _ToolItemViewState extends State<ToolItemView> {
       container: true,
       button: hasBody,
       expanded: hasBody ? _open : null,
-      label: '${item.title ?? 'herramienta'}${item.meta != null ? ', ${item.meta}' : ''}${item.ok == false ? ', falló' : ''}${item.running ? ', en curso' : ''}',
+      label: '$name${item.meta != null ? ', ${item.meta}' : ''}${item.ok == false ? ', falló' : ''}${item.running ? ', en curso' : ''}',
       excludeSemantics: !_open,
       child: Material(
         color: AppColors.surface,
@@ -676,7 +682,9 @@ class _ToolItemViewState extends State<ToolItemView> {
                 if (_open && hasBody)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(item.text, style: AppFonts.mono(size: 11.5, color: AppColors.muted, height: 1.45)),
+                    child: reasoning
+                        ? Text(item.text, style: AppFonts.inter(size: 13, color: AppColors.muted, height: 1.45).copyWith(fontStyle: FontStyle.italic))
+                        : Text(item.text, style: AppFonts.mono(size: 11.5, color: AppColors.muted, height: 1.45)),
                   ),
               ],
             ),

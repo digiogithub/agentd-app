@@ -67,6 +67,7 @@ class LiveSessionsRepository implements SessionsRepository {
     this._viewInterval,
     this._power,
     this.viewLines = 300,
+    this.chatLimit = 300,
     this.promptRetry = const Duration(seconds: 2),
     this.promptWait = const Duration(seconds: 90),
     this.terminateWait = const Duration(seconds: 5),
@@ -98,6 +99,10 @@ class LiveSessionsRepository implements SessionsRepository {
 
   /// Transcript lines fetched for an open session.
   final int viewLines;
+
+  /// Newest chat entries fetched with op chat (agentd 0.14+) for an open
+  /// session.
+  final int chatLimit;
 
   /// First prompt of a launched agentd session: retried every [promptRetry]
   /// (while the agent starts) for at most [promptWait].
@@ -468,6 +473,9 @@ class LiveSessionsRepository implements SessionsRepository {
       (s.source == SessionSource.agentd && await _daemonUploads(s.hostId)) || (_hostStatus[s.hostId]?.config.hasShell ?? true);
 
   Future<bool> _daemonUploads(String hostId) async => (await _info(hostId))?.has('upload') ?? false;
+
+  /// The daemon serves op chat (`info.features` "chat", agentd 0.14+).
+  Future<bool> _daemonChat(String hostId) async => (await _info(hostId))?.has('chat') ?? false;
 
   /// The daemon's `info`, cached 30 s (null without agentd or on failure
   /// with nothing cached).
@@ -906,7 +914,7 @@ class _Feed {
         }
         _fetchedAt = DateTime.now();
         final v = await host.client.view(base.name, sinceRevision: _revision, epoch: _epoch, linesLimit: repo.viewLines, markup: true);
-        apply(v);
+        apply(v, chat: v.notModified ? null : await _chat(host));
       } while (_again && listeners.isNotEmpty);
     } catch (e) {
       if (last == null) {
@@ -919,17 +927,37 @@ class _Feed {
     }
   }
 
-  void apply(AgentdView v) {
+  /// The chat entries of op chat when the daemon serves it: built from the
+  /// harness's transcript (tool output always in its call, agent Markdown,
+  /// reasoning). Null on an older daemon or a failure: the view lines are
+  /// grouped here instead.
+  Future<List<ChatItem>?> _chat(_AgentdHost host) async {
+    if (!await repo._daemonChat(base.hostId)) return null;
+    try {
+      return chatItemsFromChat((await host.client.chat(base.name, limit: repo.chatLimit)).items);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The last op chat entries: a view applied without them (a conflict
+  /// answer, a failed chat request) keeps them instead of switching to the
+  /// screen grouping for one refresh.
+  List<ChatItem>? _lastChat;
+
+  void apply(AgentdView v, {List<ChatItem>? chat}) {
     if (v.notModified) return;
+    chat = _lastChat = chat ?? _lastChat;
     _revision = v.revision;
     _epoch = v.epoch;
     final host = _host;
     SessionView? sv = host?.apply(base.name, v);
     if (sv == null) {
       sv = toSessionView(v, base);
+      if (chat != null) sv = SessionView(session: sv.session, items: chat, inputText: sv.inputText, ghost: sv.ghost, revision: sv.revision, epoch: sv.epoch);
     } else {
       base = host!.sessions[base.name] ?? base;
-      sv = SessionView(session: base, items: sv.items, inputText: sv.inputText, ghost: sv.ghost, revision: sv.revision, epoch: sv.epoch);
+      sv = SessionView(session: base, items: chat ?? sv.items, inputText: sv.inputText, ghost: sv.ghost, revision: sv.revision, epoch: sv.epoch);
     }
     last = sv;
     for (final c in [...listeners]) {

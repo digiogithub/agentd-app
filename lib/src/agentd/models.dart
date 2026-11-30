@@ -767,3 +767,57 @@ String? jsonStrOrNull(Object? v) => _strOrNull(v);
 int jsonInt(Object? v) => _int(v);
 bool jsonBool(Object? v) => _bool(v);
 Map<String, String> jsonStrMap(Object? v) => _strMap(v);
+
+/// One entry of op `chat` (agentd 0.14, `proto.ChatItem`). [kind]: user,
+/// agent, reasoning, tool or system. Tool: [title] is the call's first line
+/// (`Bash(go test ./...)`), [call] the whole call when longer, [text] its
+/// output. Agent [text] is CommonMark.
+class AgentdChatItem {
+  const AgentdChatItem({required this.kind, this.id = '', this.title = '', this.call = '', this.meta = '', this.text = '', this.ok, this.tool = '', this.running = false, this.live = false});
+  factory AgentdChatItem.fromJson(Json j) => AgentdChatItem(
+    id: _str(j['id']),
+    kind: _str(j['kind']),
+    title: _str(j['title']),
+    call: _str(j['call']),
+    meta: _str(j['meta']),
+    text: _str(j['text']),
+    ok: j['ok'] is bool ? j['ok'] as bool : null,
+    tool: _str(j['tool']),
+    running: _bool(j['running']),
+    live: _bool(j['live']),
+  );
+  final String id;
+  final String kind;
+  final String title;
+  final String call;
+  final String meta;
+  final String text;
+  final bool? ok;
+  final String tool;
+  final bool running;
+  final bool live;
+}
+
+/// Answer of op `chat`: [source] `transcript` (the harness's own file) or
+/// `screen` (built from the view by the daemon).
+class AgentdChat {
+  const AgentdChat({required this.name, required this.source, this.format = '', this.status = '', this.epoch = '', this.revision = 0, this.items = const [], this.more = false});
+  factory AgentdChat.fromJson(Json j) => AgentdChat(
+    name: _str(j['name']),
+    source: _str(j['source']),
+    format: _str(j['format']),
+    status: _str(j['status']),
+    epoch: _str(j['epoch']),
+    revision: _int(j['revision']),
+    items: [for (final i in _list(j['items'])) AgentdChatItem.fromJson(_map(i))],
+    more: _bool(j['more']),
+  );
+  final String name;
+  final String source;
+  final String format;
+  final String status;
+  final String epoch;
+  final int revision;
+  final List<AgentdChatItem> items;
+  final bool more;
+}

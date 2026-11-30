@@ -183,6 +183,48 @@ void main() {
     await until((l) => byName(l, 'claude@webapp')?.status == AgentStatus.working);
   });
 
+  test('view feed: a daemon with op chat gives the chat entries; a failure keeps them', () async {
+    d.answer('info', {'host': 'h', 'version': '0.14.0', 'pid': 1, 'epoch': 'ep1', 'features': ['upload', 'chat']});
+    d.answer('chat', {
+      'name': 'claude@webapp',
+      'source': 'transcript',
+      'format': 'claude',
+      'status': 'working',
+      'epoch': 'ep1',
+      'revision': 9,
+      'items': [
+        {'id': 'u1', 'kind': 'user', 'text': 'corre los tests'},
+        {'id': 'r1', 'kind': 'reasoning', 'text': 'pienso'},
+        {'id': 't1', 'kind': 'tool', 'title': 'Bash(go test ./...)', 'tool': 'Bash', 'text': 'ok pkg/a', 'running': true},
+      ],
+    });
+    final l = await until((l) => byName(l, 'claude@webapp') != null);
+    final views = <SessionView>[];
+    subs.add(repo.view(byName(l, 'claude@webapp')!).listen(views.add));
+    await eventually(() => views.isNotEmpty);
+    expect(views.last.items.map((i) => i.role), [ChatRole.user, ChatRole.reasoning, ChatRole.tool]);
+    expect(views.last.items.map((i) => i.id), ['u1', 'r1', 't1']);
+    expect(views.last.items[2].running, isTrue);
+    expect(d.lastArgs('chat'), {'name': 'claude@webapp', 'limit': 300});
+    // The pending question still comes from the view.
+    expect(views.last.session.pending!.kind, PendingKind.permission);
+
+    d.on('chat', (c) => c.fail('boom', code: 'internal'));
+    view = viewJson(revision: 10);
+    bus!.line(ev('view.changed', session: 'claude@webapp', data: {'revision': 10}));
+    await eventually(() => views.last.revision == 10);
+    expect(views.last.items.map((i) => i.id), ['u1', 'r1', 't1']);
+  });
+
+  test('view feed: without the chat feature the view lines are grouped here', () async {
+    final l = await until((l) => byName(l, 'claude@webapp') != null);
+    final views = <SessionView>[];
+    subs.add(repo.view(byName(l, 'claude@webapp')!).listen(views.add));
+    await eventually(() => views.isNotEmpty);
+    expect(views.last.items.map((i) => i.role), [ChatRole.user, ChatRole.agent, ChatRole.tool, ChatRole.system]);
+    expect(d.requests.where((r) => r['op'] == 'chat'), isEmpty);
+  });
+
   test('choose sends the option with revision and epoch; a conflict refreshes the view', () async {
     final l = await until((l) => byName(l, 'claude@webapp')?.pending != null);
     final s = byName(l, 'claude@webapp')!;

@@ -117,6 +117,12 @@ class AgentdClient {
   Future<AgentdUpload> upload(String name, {required String ext, required Uint8List data}) async =>
       AgentdUpload.fromJson(await _callMap('upload', {'name': name, 'ext': ext, 'data': base64Encode(data)}, actTimeout));
 
+  /// Session [name]'s conversation as chat entries (op chat, agentd 0.14+,
+  /// `info.features` "chat"): the newest [limit] (daemon default 500, at most
+  /// 2000).
+  Future<AgentdChat> chat(String name, {int? limit}) async =>
+      AgentdChat.fromJson(await _callMap('chat', {'name': name, if (limit != null && limit > 0) 'limit': limit}));
+
   // ---- Sessions ----
 
   Future<List<AgentdSessionInfo>> ls() async {

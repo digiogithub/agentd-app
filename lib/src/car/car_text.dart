@@ -31,6 +31,8 @@ List<String> lastLinesOf(List<ChatItem> items, int n) {
         if (head.isNotEmpty) lines.add(head);
       case ChatRole.system:
         lines.addAll(_lines(it.text));
+      case ChatRole.reasoning:
+        break; // thinking is not read aloud
     }
   }
   return lines.length <= n ? lines : lines.sublist(lines.length - n);
