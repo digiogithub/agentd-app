@@ -568,3 +568,7 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   not fetch and refold it). `GroupState` is used in tests as a reference daemon.
 - New `TeamFailure.conflict` (`conflict` / `exists`, read again) and `busy` (30 statements per user
   and hour).
+- Live check: `test/agentd/live_team_groups_test.dart` (two members create, request, approve, join,
+  leave and dissolve groups; a session joins `ops` and leaves it keeping `#general`; board by group
+  and the admin-only team scope; the raw ledger folds in Dart to the daemon's `team_groups`). Passed
+  against agentd 5756666 (groups snapshot 2) on 2026-12-03, with the ask and M3 live tests.
