@@ -1470,6 +1470,7 @@ class TeamGroup {
     this.display = '',
     this.join = TeamGroupJoinMode.open,
     this.fromRoster = false,
+    this.pinned = const [],
     this.owners = const [],
     this.members = const [],
     this.pending = const [],
@@ -1482,6 +1483,10 @@ class TeamGroup {
   /// Declared by the admin-signed roster (its listed people are pinned)
   /// rather than created by a member.
   final bool fromRoster;
+
+  /// People the roster lists for this group (owners and members): they
+  /// cannot leave it from the app.
+  final List<String> pinned;
   final List<String> owners;
 
   /// Members include the owners.

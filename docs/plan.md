@@ -560,7 +560,10 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   it. On `conflict` because the chain moved (another device of the user signed first) it reads again
   and signs a new statement once; it never resends the old one. An approval is signed only for a
   request still open in the fresh read. `admit` sets `since = N+1` on the members it adds. `join`
-  sends `group` only when a group is involved (daemons without groups reject unknown args).
+  sends `group` only when a group is involved (daemons without groups reject unknown args); an
+  omitted group keeps the session's current one, so "no group" first sends `team_leave {group}`
+  (contract snapshot 1.1). `team_groups` lists per group the people the roster pins (`pinned`): the
+  app offers Salir to everyone else.
 - The app trusts its own daemon's fold for display (the daemon verifies the ledger; the app does
   not fetch and refold it). `GroupState` is used in tests as a reference daemon.
 - New `TeamFailure.conflict` (`conflict` / `exists`, read again) and `busy` (30 statements per user

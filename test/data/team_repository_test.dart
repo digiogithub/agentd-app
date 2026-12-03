@@ -363,6 +363,24 @@ void main() {
     expect(j.caps, ['post', 'ask']);
   });
 
+  test('join: "no group" leaves the current group first (an omitted group keeps it)', () async {
+    d.answer('team_roster', {
+      'team': 'acme',
+      'name': 's',
+      'group': 'ops',
+      'channels': ['ops', 'backend'],
+      'caps': ['post'],
+    });
+    d.answer('team_leave', null);
+    d.on('team_join', (c) => c.ok({'name': 's', 'team': 'acme', 'channels': c.args['channels'], 'caps': c.args['caps']}));
+    final j = await repo.join('h', const TeamJoin(session: 's', team: 'acme', channels: ['backend'], caps: ['post']));
+    expect(d.requests.where((r) => r['op'] == 'team_leave').map((r) => r['args']), [
+      {'name': 's', 'team': 'acme', 'group': 'ops'},
+    ]);
+    expect(d.lastArgs('team_join').containsKey('group'), isFalse);
+    expect(j.group, '');
+  });
+
   test('join: a session not joined yet sends no leave', () async {
     d.on('team_roster', (c) => c.ok({'team': 'acme', 'user': 'jose', 'members': <Object?>[]}));
     d.on('team_join', (c) => c.ok({'name': 's', 'team': 'acme', 'channels': c.args['channels'], 'caps': c.args['caps']}));

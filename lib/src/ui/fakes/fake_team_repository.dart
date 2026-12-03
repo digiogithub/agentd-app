@@ -130,7 +130,7 @@ class FakeTeamRepository implements TeamRepository {
       TeamOutboxItem(id: 41, session: 'claude@agentd', to: 'team:acme/#backend', subject: 'migración', body: 'He terminado la migración de la tabla orders; ¿alguien tiene una sesión abierta contra staging-db?', createdAt: _now.subtract(const Duration(minutes: 3))),
     ];
     _groups = [
-      const TeamGroup(name: 'backend', display: 'Backend', fromRoster: true, owners: ['ana'], members: ['ana', me], channels: ['backend', 'backend-ci']),
+      const TeamGroup(name: 'backend', display: 'Backend', fromRoster: true, pinned: ['ana', me], owners: ['ana'], members: ['ana', me], channels: ['backend', 'backend-ci']),
       TeamGroup(
         name: 'ops',
         display: 'Operaciones',
@@ -140,7 +140,7 @@ class FakeTeamRepository implements TeamRepository {
         pending: [TeamGroupRequest(user: 'beto', request: 'f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01', at: _ts(const Duration(minutes: 7)), lseq: 3)],
         channels: const ['ops'],
       ),
-      const TeamGroup(name: 'sec', display: 'Seguridad', join: TeamGroupJoinMode.closed, fromRoster: true, members: ['ana'], channels: ['sec']),
+      const TeamGroup(name: 'sec', display: 'Seguridad', join: TeamGroupJoinMode.closed, fromRoster: true, pinned: ['ana'], members: ['ana'], channels: ['sec']),
       const TeamGroup(name: 'web', display: 'Web', owners: ['beto'], members: ['beto'], channels: ['web']),
     ];
     _leases = [
@@ -466,6 +466,7 @@ class FakeTeamRepository implements TeamRepository {
     display: g.display,
     join: g.join,
     fromRoster: g.fromRoster,
+    pinned: g.pinned,
     owners: owners ?? g.owners,
     members: members ?? g.members,
     pending: pending ?? g.pending,
@@ -513,7 +514,7 @@ class FakeTeamRepository implements TeamRepository {
       return TeamGroupResult.withdrawn;
     }
     if (!g.members.contains(me)) throw const TeamException(TeamFailure.conflict, 'not a member');
-    if (g.fromRoster) throw const TeamException(TeamFailure.conflict, 'pinned by the roster');
+    if (g.pinned.contains(me)) throw const TeamException(TeamFailure.conflict, 'pinned by the roster');
     final members = [for (final m in g.members) if (m != me) m];
     _emit(hostId, 'group');
     if (members.isEmpty) {

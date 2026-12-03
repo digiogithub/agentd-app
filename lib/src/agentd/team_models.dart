@@ -415,6 +415,7 @@ TeamGroup teamGroupFromJson(Json j) => TeamGroup(
   display: _s(j['display']),
   join: teamGroupJoinMode(_s(j['join'])),
   fromRoster: _s(j['source']) == 'roster',
+  pinned: _sl(j['pinned']),
   owners: _sl(j['owners']),
   members: _sl(j['members']),
   pending: [
@@ -500,7 +501,10 @@ extension AgentdTeamOps on AgentdClient {
     return j.team.isEmpty || j.channels.isEmpty ? null : j;
   }
 
-  Future<void> teamLeave({required String name, required String team, List<String>? channels}) => call('team_leave', {'name': name, 'team': team, 'channels': ?channels});
+  /// Leaves [channels], or only the session's current [group] (its
+  /// channels; team-wide ones stay), or the whole team when both are null.
+  Future<void> teamLeave({required String name, required String team, List<String>? channels, String? group}) =>
+      call('team_leave', {'name': name, 'team': team, 'channels': ?channels, 'group': ?group});
 
   Future<List<AgentdTeamAsk>> teamAsks(String team, {required String role, List<String>? states}) async {
     final r = await _team('team_asks', {'team': team, 'role': role, 'states': ?states});

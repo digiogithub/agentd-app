@@ -221,8 +221,8 @@ push (`team_ask`, `team_confirm`, `team_group_request`) opens the same screen. *
 - **Grupos**: the team's groups (from the roster or created by members). Join an open group, ask
   to join an approval group, leave a group or withdraw a request; owners and admins approve or deny
   join requests (counted on the tab and in Pendientes); "Crear grupo" with a name, display name and
-  join mode (open, approval, closed). Every action is signed with this device's key. Groups listed
-  by the roster cannot be left from the app.
+  join mode (open, approval, closed). Every action is signed with this device's key. People the
+  roster lists for a group cannot leave it from the app.
 - **Miembros**: the roster, this device's key and "Registrar este dispositivo" when it is not in
   the roster yet; admins approve pending members (with a role and areas) and devices, which signs
   the next roster version.

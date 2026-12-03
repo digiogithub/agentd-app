@@ -1175,9 +1175,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     final member = g.members.contains(me);
     final owner = g.owners.contains(me);
     final requested = !member && (gs.requested.contains(g.name) || g.pending.any((r) => r.user == me));
-    // Roster-declared groups pin the people they list: the app cannot sign
-    // them out (an admin edits the roster).
-    final pinned = member && g.fromRoster;
+    // The roster pins the people it lists for a group: the app cannot sign
+    // them out (an admin edits the roster). Others who joined can leave.
+    final pinned = member && g.pinned.contains(me);
     final busy = _busy.contains('group-${g.name}');
     final others = g.pending.where((r) => r.user != me).length;
     Widget action(String label, VoidCallback f, {AppButtonStyle style = AppButtonStyle.accent, required String key}) => Align(

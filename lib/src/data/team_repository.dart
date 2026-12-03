@@ -354,8 +354,11 @@ class AgentdTeamRepository implements TeamRepository {
         now = null;
       }
       // `group` only when a group is involved: daemons without groups reject
-      // unknown fields. A new group replaces the old one (and its channels).
-      final group = join.group.isNotEmpty || (now?.group ?? '').isNotEmpty ? join.group : null;
+      // unknown fields. A new group replaces the old one (and its channels);
+      // an omitted one keeps it, so "no group" leaves it first.
+      final was = now?.group ?? '';
+      if (was.isNotEmpty && join.group.isEmpty) await c.teamLeave(name: join.session, team: join.team, group: was);
+      final group = join.group.isNotEmpty ? join.group : null;
       final res = await c.teamJoin(name: join.session, team: join.team, group: group, channels: join.channels, caps: join.caps, delivery: join.delivery, outbound: join.outbound);
       // team_join adds channels: drop the ones no longer wanted.
       final drop = [

@@ -339,6 +339,7 @@ void main() {
           'name': 'ops',
           'join': 'approval',
           'source': 'roster',
+          'pinned': ['cris'],
           'owners': ['cris'],
           'members': ['cris'],
           'pending': [
@@ -356,6 +357,8 @@ void main() {
     expect([for (final x in g.groups) x.name], ['ops', 'web'], reason: 'sorted by name');
     final ops = g.group('ops')!;
     expect((ops.join, ops.fromRoster, ops.label), (TeamGroupJoinMode.approval, true, 'ops'));
+    expect(ops.pinned, ['cris']);
+    expect(g.group('web')!.pinned, isEmpty);
     expect((ops.pending.single.user, ops.pending.single.request, ops.pending.single.lseq), ('dora', 'r' * 64, 6));
     expect(g.group('web')!.members, ['beto', 'cris']);
     expect(g.mine, ['ops', 'web']);
