@@ -210,6 +210,213 @@ void main() {
     });
   });
 
+  group('Tablero: vista por grupos', () {
+    testWidgets('my groups by default, one group, the whole team (admins)', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2400);
+      await settle(tester);
+      await _tab(tester, 'Tablero');
+      expect(_calls(f, 'board').last, 'groups:');
+      expect(find.byKey(const ValueKey('board-view-mine')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-view-group-backend')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-view-group-ops')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-view-group-web')), findsNothing, reason: 'not my group');
+      expect(find.byKey(const ValueKey('board-view-team')), findsOneWidget);
+      // Default: my groups and ungrouped sessions; each row tagged with its group.
+      expect(find.text('claude@api'), findsOneWidget);
+      expect(find.text('claude@docs'), findsOneWidget);
+      expect(find.text('codex@web'), findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('board-session-group-claude@api')), matching: find.text('Backend')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-session-group-claude@docs')), findsNothing);
+
+      await _tap(tester, find.byKey(const ValueKey('board-view-group-backend')));
+      expect(_calls(f, 'board').last, 'groups:backend');
+      expect(find.text('Solo las sesiones del grupo Backend.'), findsOneWidget);
+      expect(find.text('claude@docs'), findsNothing);
+      expect(find.text('claude@api'), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('board-view-team')));
+      expect(_calls(f, 'board').last, 'team:');
+      expect(find.text('codex@web'), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-session-group-codex@web')), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('board-view-mine')));
+      expect(_calls(f, 'board').last, 'groups:');
+      expect(find.text('codex@web'), findsNothing);
+    });
+
+    testWidgets('no "Todo el equipo" for a member', (tester) async {
+      final f = Fakes();
+      f.team.admin = false;
+      await pumpUi(tester, _screen, fakes: f, height: 2400);
+      await settle(tester);
+      await _tab(tester, 'Tablero');
+      expect(find.byKey(const ValueKey('board-view-mine')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-view-team')), findsNothing);
+    });
+  });
+
+  group('Grupos', () {
+    Future<Fakes> open(WidgetTester tester, {Fakes? fakes}) async {
+      final f = await pumpUi(tester, const TeamScreen(hostId: 'estudio', team: 'acme', initialTab: TeamTab.grupos), fakes: fakes, height: 2400);
+      await settle(tester);
+      return f;
+    }
+
+    Finder inGroup(String g, Finder m) => find.descendant(of: find.byKey(ValueKey('group-$g')), matching: m);
+
+    testWidgets('lists groups with mode, members, my role and the roster pin', (tester) async {
+      await open(tester);
+      expect(find.text('Grupos 1'), findsOneWidget, reason: "beto's request to ops, which I own");
+      expect(find.text('TUS GRUPOS · 2'), findsOneWidget);
+      expect(find.text('OTROS GRUPOS · 2'), findsOneWidget);
+      expect(inGroup('backend', find.text('Backend')), findsOneWidget);
+      expect(inGroup('backend', find.text('tú: miembro')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-pinned-backend')), findsOneWidget);
+      expect(inGroup('backend', find.textContaining('2 miembros')), findsOneWidget);
+      expect(inGroup('backend', find.text('#backend  #backend-ci')), findsOneWidget);
+      expect(inGroup('ops', find.text('tú: propietario')), findsOneWidget);
+      expect(inGroup('ops', find.text('con aprobación')), findsOneWidget);
+      expect(inGroup('sec', find.text('cerrado')), findsOneWidget);
+      // Pinned by the roster: no Salir; closed: no join.
+      expect(find.byKey(const ValueKey('group-leave-backend')), findsNothing);
+      expect(inGroup('backend', find.textContaining('El roster te fija')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-join-sec')), findsNothing);
+      expect(inGroup('sec', find.textContaining('Grupo cerrado')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-leave-ops')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('group-join-web')), matching: find.text('Unirme')), findsOneWidget);
+    });
+
+    testWidgets('joins an open group after a signing confirmation', (tester) async {
+      final f = await open(tester);
+      await _tap(tester, find.byKey(const ValueKey('group-join-web')));
+      expect(find.text('¿Unirte a «Web»?'), findsOneWidget);
+      expect(find.textContaining('Se firma con este dispositivo'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'joinGroup'), ['web']);
+      expect(find.text('Ya eres miembro de «Web»'), findsOneWidget);
+      expect(inGroup('web', find.text('tú: miembro')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-leave-web')), findsOneWidget);
+    });
+
+    testWidgets('asks to join an approval group, then withdraws', (tester) async {
+      final f = await open(tester);
+      // Let beto into ops and leave it (no longer the owner): ops is then
+      // an approval group of someone else.
+      await _tap(tester, find.byKey(const ValueKey('group-approve-ops-beto')));
+      await _confirmDialog(tester);
+      await _tap(tester, find.byKey(const ValueKey('group-leave-ops')));
+      expect(find.text('¿Salir de «Operaciones»?'), findsOneWidget);
+      expect(find.textContaining('Eres el último miembro'), findsNothing);
+      await _confirmDialog(tester);
+      await settle(tester);
+      expect(_calls(f, 'leaveGroup'), ['ops']);
+      expect(find.text('Has salido de «Operaciones»'), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('group-join-ops')));
+      expect(find.text('¿Solicitar unirte a «Operaciones»?'), findsOneWidget);
+      await _confirmDialog(tester);
+      await settle(tester); // the previous toast leaves first
+      expect(_calls(f, 'joinGroup'), ['ops']);
+      expect(find.text('Solicitud enviada: falta que la aprueben en «Operaciones»'), findsOneWidget);
+      expect(inGroup('ops', find.text('tú: solicitado')), findsOneWidget);
+      // An admin decides any group's requests, but not its own.
+      expect(find.byKey(const ValueKey('group-request-ops-jose')), findsNothing);
+
+      await _tap(tester, find.byKey(const ValueKey('group-withdraw-ops')));
+      await _confirmDialog(tester);
+      await settle(tester);
+      expect(_calls(f, 'leaveGroup'), ['ops', 'ops']);
+      expect(find.text('Solicitud para «Operaciones» retirada'), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-join-ops')), findsOneWidget);
+    });
+
+    testWidgets('leaving as the last member warns that the group dissolves', (tester) async {
+      final f = await open(tester);
+      await _tap(tester, find.byKey(const ValueKey('group-leave-ops')));
+      expect(find.textContaining('Eres el último miembro: el grupo se disuelve.'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(find.text('Has salido y «Operaciones» se ha disuelto'), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-ops')), findsNothing);
+      expect(_calls(f, 'leaveGroup'), ['ops']);
+    });
+
+    testWidgets('the owner approves a join request', (tester) async {
+      final f = await open(tester);
+      expect(find.text('SOLICITUDES POR DECIDIR · 1'), findsOneWidget);
+      expect(find.text('@beto quiere entrar en Operaciones'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('group-approve-ops-beto')));
+      expect(find.text('¿Aceptar a @beto en «Operaciones»?'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'decideGroupRequest'), ['ops:beto:approve']);
+      expect(find.text('@beto ya es miembro de «Operaciones»'), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-request-ops-beto')), findsNothing);
+      expect(inGroup('ops', find.textContaining('2 miembros')), findsOneWidget);
+      expect(find.text('Grupos'), findsOneWidget);
+    });
+
+    testWidgets('the owner denies a join request', (tester) async {
+      final f = await open(tester);
+      await _tap(tester, find.byKey(const ValueKey('group-deny-ops-beto')));
+      expect(find.text('¿Rechazar a @beto?'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'decideGroupRequest'), ['ops:beto:deny']);
+      expect(find.text('Solicitud de @beto rechazada'), findsOneWidget);
+      expect(inGroup('ops', find.textContaining('1 miembro')), findsOneWidget);
+    });
+
+    testWidgets('a failed signature shows the team error and changes nothing', (tester) async {
+      final f = await open(tester);
+      f.team.signError = const TeamException(TeamFailure.deviceKey);
+      await _tap(tester, find.byKey(const ValueKey('group-approve-ops-beto')));
+      await _confirmDialog(tester);
+      expect(find.text('La clave de este dispositivo no está disponible: no se ha firmado nada'), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-request-ops-beto')), findsOneWidget);
+    });
+
+    testWidgets('a pending request shows in Pendientes and leads to Grupos', (tester) async {
+      await pumpUi(tester, _screen, height: 2400);
+      await settle(tester);
+      expect(find.text('1 solicitud para unirse a un grupo espera tu decisión'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('pending-group-requests')));
+      expect(find.byKey(const ValueKey('group-request-ops-beto')), findsOneWidget);
+    });
+
+    testWidgets('creates a group: name validated, display and join mode', (tester) async {
+      final f = await open(tester);
+      await _tap(tester, find.byKey(const ValueKey('group-create')));
+      final confirm = find.byKey(const ValueKey('group-create-confirm'));
+      bool enabled() => tester.widget<TextButton>(confirm).onPressed != null;
+      expect(enabled(), isFalse);
+      await tester.enterText(find.byKey(const ValueKey('group-create-name')), 'Data Team');
+      await tester.pump();
+      expect(find.text('Solo minúsculas, números, «.», «_» y «-» (hasta 64)'), findsOneWidget);
+      expect(enabled(), isFalse);
+      await tester.enterText(find.byKey(const ValueKey('group-create-name')), 'backend');
+      await tester.pump();
+      expect(find.text('Ya hay un grupo o canal con ese nombre'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('group-create-name')), 'releases');
+      await tester.pump();
+      expect(find.text('Ya hay un grupo o canal con ese nombre'), findsOneWidget, reason: 'a roster channel');
+      await tester.enterText(find.byKey(const ValueKey('group-create-name')), 'data.team');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('group-create-error')), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('group-create-display')), 'Datos');
+      await _tap(tester, find.descendant(of: find.byKey(const ValueKey('group-create-join')), matching: find.text('Aprobación')));
+      expect(find.text('Cada solicitud la aprueba un propietario (o un admin).'), findsOneWidget);
+      await _tap(tester, confirm);
+      expect(_calls(f, 'createGroup'), ['data.team:Datos:approval']);
+      expect(find.text('Grupo «Datos» creado: eres su propietario'), findsOneWidget);
+      expect(inGroup('data.team', find.text('tú: propietario')), findsOneWidget);
+    });
+
+    testWidgets('a read error shows the team error text', (tester) async {
+      final f = Fakes();
+      f.team.error = const TeamException(TeamFailure.unavailable);
+      await open(tester, fakes: f);
+      expect(find.byKey(const ValueKey('team-error')), findsOneWidget);
+    });
+  });
+
   group('Miembros', () {
     testWidgets('roster, this device and pending admissions', (tester) async {
       await pumpUi(tester, _screen, height: 2400);

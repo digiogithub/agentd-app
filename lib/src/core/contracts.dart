@@ -938,7 +938,7 @@ abstract class DevicesRepository {
 /// What a tapped push notification points at (FCM data of the daemon's
 /// `[push]` tap, agentd 0.10.0 or later).
 class PushOpen {
-  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask});
+  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask, this.group, this.user});
 
   /// The saved host id the app gave at `push_register` (`host_ref`).
   final String hostId;
@@ -949,7 +949,8 @@ class PushOpen {
   /// `question`, `permission`, one of the optional reasons (`waiting`,
   /// `blocked`, `exited`, `turn_done`), or a team reason: `team_ask` (this
   /// user reviews a cross ask) or `team_confirm` (this user's agent got an
-  /// answer to confirm).
+  /// answer to confirm) or `team_group_request` (someone asks to join a
+  /// group this user approves).
   final String reason;
   final int? messageId;
 
@@ -957,7 +958,11 @@ class PushOpen {
   final String? team;
   final String? ask;
 
-  bool get isTeam => reason == 'team_ask' || reason == 'team_confirm';
+  /// `team_group_request`: the group and the user asking to join it.
+  final String? group;
+  final String? user;
+
+  bool get isTeam => reason == 'team_ask' || reason == 'team_confirm' || reason == 'team_group_request';
 
   /// Reads the notification data; null when it is not an agentd push.
   static PushOpen? fromData(Map<String, Object?> data) {
@@ -966,11 +971,11 @@ class PushOpen {
     final reason = data['reason'];
     final r = reason is String ? reason : '';
     final session = data['session'];
-    if (r == 'team_ask' || r == 'team_confirm') {
-      final team = data['team'];
-      final ask = data['ask'];
-      if (team is! String || team.isEmpty) return null;
-      return PushOpen(hostId: host, session: session is String ? session : '', reason: r, team: team, ask: ask is String && ask.isNotEmpty ? ask : null);
+    String? opt(String k) => data[k] is String && (data[k] as String).isNotEmpty ? data[k] as String : null;
+    if (r == 'team_ask' || r == 'team_confirm' || r == 'team_group_request') {
+      final team = opt('team');
+      if (team == null) return null;
+      return PushOpen(hostId: host, session: session is String ? session : '', reason: r, team: team, ask: opt('ask'), group: opt('group'), user: opt('user'));
     }
     if (session is! String) return null;
     final id = data['message_id'];
@@ -982,10 +987,10 @@ class PushOpen {
 
   @override
   bool operator ==(Object other) =>
-      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask;
+      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask && other.group == group && other.user == user;
 
   @override
-  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask);
+  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user);
 }
 
 /// Push registrations of this device on the hosts' daemons (ops
@@ -1329,9 +1334,12 @@ class TeamAsk {
 
 /// A session's membership of a team (`team_join` / `SessionInfo.team`).
 class TeamJoin {
-  const TeamJoin({required this.session, required this.team, this.channels = const [], this.caps = const [], this.delivery = 'mentions', this.outbound = 'auto'});
+  const TeamJoin({required this.session, required this.team, this.group = '', this.channels = const [], this.caps = const [], this.delivery = 'mentions', this.outbound = 'auto'});
   final String session;
   final String team;
+
+  /// The one group the session joins ('' = none: team-wide channels only).
+  final String group;
   final List<String> channels;
 
   /// read | post | direct | ask | resources | board
@@ -1356,8 +1364,11 @@ class TeamOutboxItem {
 }
 
 class TeamBoardSession {
-  const TeamBoardSession({required this.name, this.status = AgentStatus.unknown, this.attention = false, this.turn = 0, this.tasks = const []});
+  const TeamBoardSession({required this.name, this.group = '', this.status = AgentStatus.unknown, this.attention = false, this.turn = 0, this.tasks = const []});
   final String name;
+
+  /// The session's group ('' = none).
+  final String group;
   final AgentStatus status;
   final bool attention;
   final int turn;
@@ -1408,14 +1419,116 @@ class TeamLease {
   final List<TeamLeaseHolder> queue;
 }
 
+/// Which sessions a team board shows: the viewer's groups (default) or the
+/// whole team (admins).
+enum TeamBoardScope { groups, team }
+
 class TeamBoard {
-  const TeamBoard({required this.team, this.members = const [], this.asks = const [], this.leases = const [], this.digest = ''});
+  const TeamBoard({
+    required this.team,
+    this.scope = TeamBoardScope.groups,
+    this.group = '',
+    this.groups = const [],
+    this.members = const [],
+    this.asks = const [],
+    this.leases = const [],
+    this.digest = '',
+  });
   final String team;
+  final TeamBoardScope scope;
+
+  /// The group filter ('' = none) and the viewer's groups.
+  final String group;
+  final List<String> groups;
   final List<TeamBoardMember> members;
   final List<TeamBoardAsk> asks;
   final List<TeamLease> leases;
   final String digest;
 }
+
+/// How people get into a group: by themselves, on an owner's approval, or
+/// only through the admin-signed roster.
+enum TeamGroupJoinMode { open, approval, closed }
+
+/// An open request to join an `approval` group.
+class TeamGroupRequest {
+  const TeamGroupRequest({required this.user, required this.request, this.at = '', this.lseq = 0});
+  final String user;
+
+  /// Hex SHA-256 of the requester's signed `group_join` (what an approval signs).
+  final String request;
+
+  /// Raw team time (`2006-01-02T15:04:05Z`).
+  final String at;
+  final int lseq;
+}
+
+/// One effective group of a team (roster baseline plus the signed ledger).
+class TeamGroup {
+  const TeamGroup({
+    required this.name,
+    this.display = '',
+    this.join = TeamGroupJoinMode.open,
+    this.fromRoster = false,
+    this.owners = const [],
+    this.members = const [],
+    this.pending = const [],
+    this.channels = const [],
+  });
+  final String name;
+  final String display;
+  final TeamGroupJoinMode join;
+
+  /// Declared by the admin-signed roster (its listed people are pinned)
+  /// rather than created by a member.
+  final bool fromRoster;
+  final List<String> owners;
+
+  /// Members include the owners.
+  final List<String> members;
+  final List<TeamGroupRequest> pending;
+
+  /// The group's own channel (named like the group) and its roster channels.
+  final List<String> channels;
+
+  String get label => display.isEmpty ? name : display;
+}
+
+/// The groups of a team as this host's daemon folded them (`team_groups`).
+class TeamGroups {
+  const TeamGroups({
+    required this.team,
+    required this.user,
+    this.rosterVersion = 0,
+    this.canCreate = false,
+    this.adminsOnlyCreate = false,
+    this.groups = const [],
+    this.mine = const [],
+    this.requested = const [],
+  });
+  final String team;
+
+  /// This host's team user.
+  final String user;
+  final int rosterVersion;
+  final bool canCreate;
+
+  /// Roster policy: only admins create groups.
+  final bool adminsOnlyCreate;
+  final List<TeamGroup> groups;
+
+  /// Groups [user] is a member of, and groups it asked to join.
+  final List<String> mine;
+  final List<String> requested;
+
+  TeamGroup? group(String name) => groups.where((g) => g.name == name).firstOrNull;
+
+  /// Whether [user] decides join requests of [g]: its owners and team admins.
+  bool canApprove(TeamGroup g, {required bool isAdmin}) => isAdmin || g.owners.contains(user);
+}
+
+/// What a signed group statement did.
+enum TeamGroupResult { created, member, pending, left, withdrawn, dissolved, approved, denied, unknown }
 
 /// This app's device key (one per install, shared by every host and team).
 class DeviceKeyStatus {
@@ -1434,6 +1547,13 @@ enum TeamFailure {
 
   /// Refused as invalid by the daemon or the hub (stale ask, bad args).
   invalid,
+
+  /// Already done, or the state moved on (a name taken, already a member,
+  /// a newer statement of this user): read again and retry.
+  conflict,
+
+  /// Too many requests for now (group statements: 30 per user and hour).
+  busy,
 
   /// A signature or a hash did not check out: nothing was signed or sent.
   verification,
@@ -1459,7 +1579,7 @@ class TeamException implements Exception {
 class TeamEvent {
   const TeamEvent({required this.hostId, required this.kind, this.team = '', this.ask});
 
-  /// status | roster | ask | outbox | board | lease
+  /// status | roster | ask | outbox | board | lease | group
   final String kind;
   final String hostId;
   final String team;
@@ -1515,7 +1635,26 @@ abstract class TeamRepository {
   /// Leaves [channels] of a team, or the whole team when null.
   Future<void> leave(String hostId, {required String session, required String team, List<String>? channels});
 
-  Future<TeamBoard> board(String hostId, String team);
+  /// The team board: by default the viewer's groups (and ungrouped sessions
+  /// on channels the viewer reads); [TeamBoardScope.team] = every session
+  /// (admins); [group] = one group's sessions.
+  Future<TeamBoard> board(String hostId, String team, {TeamBoardScope scope = TeamBoardScope.groups, String group = ''});
+
+  /// The team's groups as this host's daemon folded them.
+  Future<TeamGroups> groups(String hostId, String team);
+
+  /// Signs and sends a `group_create`: this user becomes its owner.
+  Future<TeamGroupResult> createGroup(String hostId, String team, String name, {String display = '', TeamGroupJoinMode join = TeamGroupJoinMode.open});
+
+  /// Signs a `group_join`: member at once ([TeamGroupResult.member]) or a
+  /// request for the group's approvers ([TeamGroupResult.pending]).
+  Future<TeamGroupResult> joinGroup(String hostId, String team, String group);
+
+  /// Signs a `group_leave`: leaves the group or withdraws the open request.
+  Future<TeamGroupResult> leaveGroup(String hostId, String team, String group);
+
+  /// Owner or admin: signs a `group_approve` deciding [request].
+  Future<TeamGroupResult> decideGroupRequest(String hostId, String team, String group, TeamGroupRequest request, {required bool approve});
 
   Future<List<TeamOutboxItem>> outbox(String hostId, {String? team});
 

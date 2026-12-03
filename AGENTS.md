@@ -19,7 +19,7 @@ agentd-relay. Humans: see `README.md`. Architecture and decisions: `docs/plan.md
 | `lib/src/car/` | Android Auto: `CarHub` (snapshot, voice reply, conclusion), `CarBridge` (channel `agentd/car`, engine body), text helpers |
 | `android/app/src/main/kotlin/.../voice/` | voice mode native side: foreground service, media buttons, TTS to file + own player, SpeechRecognizer, SCO mic, launcher alias "agentd voz" |
 | `android/app/src/main/kotlin/.../car/` | Android Auto native side: headless `CarEngine`, car app service and screens, messaging notifications, push receiver |
-| `lib/src/team/` | team channels core, pure Dart: statements, ES256 keys and kids, roster chain, `DeviceKeyPort` (`device_key_channel.dart`: channel `agentd/devicekey`); vectors in `test/team/testdata/` |
+| `lib/src/team/` | team channels core, pure Dart: statements, ES256 keys and kids, roster chain, group ledger fold (`group_state.dart`), `DeviceKeyPort` (`device_key_channel.dart`: channel `agentd/devicekey`); vectors in `test/team/testdata/` |
 | `android/.../devicekey/`, `ios/Runner/DeviceKeyChannel.swift` | team device key native side: AndroidKeyStore (StrongBox/TEE), Secure Enclave; key operations only |
 | `lib/src/data/` | real repositories (`AppData.create`): hosts, sessions, mail, board (with backlog notes), devices |
 | `lib/src/ui/` | theme, providers, screens, widgets, `fakes/` (sample data of the mockups) |

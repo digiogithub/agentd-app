@@ -103,6 +103,17 @@ void main() {
     expect(tester.widget<TeamScreen>(find.byType(TeamScreen)).hostId, 'estudio');
   });
 
+  testWidgets('a group join request push opens Equipo > Grupos with the request', (tester) async {
+    final (m, _) = await _pumpApp(tester);
+    final p = PushOpen.fromData({'v': '1', 'host_ref': 'estudio', 'reason': 'team_group_request', 'team': 'acme', 'group': 'ops', 'user': 'beto'});
+    expect((p?.isTeam, p?.group, p?.user), (true, 'ops', 'beto'));
+    m.taps.add(p!);
+    await settle(tester, frames: 20);
+    final screen = tester.widget<TeamScreen>(find.byType(TeamScreen));
+    expect((screen.hostId, screen.team, screen.initialTab), ('estudio', 'acme', TeamTab.grupos));
+    expect(find.byKey(const ValueKey('group-request-ops-beto')), findsOneWidget);
+  });
+
   testWidgets('Notificaciones push off unregisters every host', (tester) async {
     final (_, repo) = await _pumpApp(tester);
     expect(repo.registered, isNotEmpty);

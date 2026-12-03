@@ -3,7 +3,12 @@
 //   Pendientes  cross asks waiting for this user: review (sign an answer) or
 //               confirm (sign the owner's decision, or forward); closed asks.
 //   Tablero     per person their sessions and tasks, open asks, resources
-//               and leases ("Forzar liberación" for stewards and admins).
+//               and leases ("Forzar liberación" for stewards and admins);
+//               a view selector: my groups (default), one group, or the
+//               whole team (admins).
+//   Grupos      the team's groups (design §18): join / request / leave /
+//               withdraw, owners and admins decide join requests, create a
+//               group. Every action signs a group statement with the device key.
 //   Miembros    roster, this device's key ("Registrar este dispositivo"),
 //               members and devices waiting for an admin ("Aprobar" signs
 //               the next roster version).
@@ -11,6 +16,8 @@
 // Every list is read again on the host's `team.*` events (providers.dart)
 // and on pull-to-refresh. Signing happens in the repository with this
 // app's device key; this screen only asks for a confirmation first.
+
+import 'dart:convert' show utf8;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -22,7 +29,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-enum TeamTab { pendientes, tablero, miembros, salida }
+enum TeamTab { pendientes, tablero, grupos, miembros, salida }
 
 /// User-facing (Spanish) text for a team failure.
 String teamErrorText(Object e, {bool signing = false}) {
@@ -31,6 +38,8 @@ String teamErrorText(Object e, {bool signing = false}) {
     TeamFailure.forbidden => 'Este dispositivo no tiene permiso para hacer eso en el equipo',
     TeamFailure.notFound => 'Ya no existe: quizá se resolvió desde otro dispositivo',
     TeamFailure.invalid => 'El equipo lo rechazó: ya no es válido (¿caducado o ya respondido?)',
+    TeamFailure.conflict => 'Ya estaba hecho o cambió mientras tanto: vuelve a cargar',
+    TeamFailure.busy => 'Demasiadas solicitudes seguidas: prueba dentro de un rato',
     TeamFailure.verification => 'La verificación de firmas falló: no se ha firmado ni enviado nada',
     TeamFailure.deviceKey => 'La clave de este dispositivo no está disponible: no se ha firmado nada',
     TeamFailure.unavailable => signing ? 'Sin conexión con el host: no se ha enviado nada' : 'Sin conexión con el host o su agentd no tiene canales de equipo',
@@ -83,6 +92,28 @@ String _until(DateTime? t) {
 
 final _addressRe = RegExp(r'^(@[A-Za-z0-9._-]+|area:\S+)$');
 
+/// Group (and channel) names: design §18.2.
+final teamGroupNameRe = RegExp(r'^[a-z0-9._-]{1,64}$');
+
+String teamGroupJoinLabel(TeamGroupJoinMode m) => switch (m) {
+  TeamGroupJoinMode.open => 'abierto',
+  TeamGroupJoinMode.approval => 'con aprobación',
+  TeamGroupJoinMode.closed => 'cerrado',
+};
+
+/// The toast after a signed group statement.
+String teamGroupResultText(TeamGroupResult r, String group, {String user = ''}) => switch (r) {
+  TeamGroupResult.created => 'Grupo «$group» creado: eres su propietario',
+  TeamGroupResult.member => 'Ya eres miembro de «$group»',
+  TeamGroupResult.pending => 'Solicitud enviada: falta que la aprueben en «$group»',
+  TeamGroupResult.left => 'Has salido de «$group»',
+  TeamGroupResult.withdrawn => 'Solicitud para «$group» retirada',
+  TeamGroupResult.dissolved => 'Has salido y «$group» se ha disuelto',
+  TeamGroupResult.approved => '@$user ya es miembro de «$group»',
+  TeamGroupResult.denied => 'Solicitud de @$user rechazada',
+  TeamGroupResult.unknown => 'Firmado y enviado',
+};
+
 class TeamScreen extends ConsumerStatefulWidget {
   const TeamScreen({super.key, required this.hostId, required this.team, this.initialTab = TeamTab.pendientes});
   final String hostId;
@@ -119,6 +150,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ref.invalidate(teamRosterProvider(_k));
     ref.invalidate(teamPendingProvider(_k));
     ref.invalidate(teamOutboxProvider(_k));
+    ref.invalidate(teamGroupsProvider(_k));
   }
 
   /// Runs [f] with [key] busy; a failure becomes a toast, a success [ok].
@@ -358,6 +390,63 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     await _act('lease-${l.lease}', () => _repo.forceRelease(widget.hostId, widget.team, l), ok: '${l.resource} liberado', signing: true);
   }
 
+  /// Runs a signed group statement; its result becomes the toast.
+  Future<bool> _groupAct(String key, Future<TeamGroupResult> Function() f, String label, {String user = ''}) => _act(key, () async {
+    final r = await f();
+    if (mounted) showToast(context, teamGroupResultText(r, label, user: user));
+  }, signing: true);
+
+  Future<void> _joinGroup(TeamGroup g) async {
+    final approval = g.join == TeamGroupJoinMode.approval;
+    final ok = await _confirmDialog(
+      title: approval ? '¿Solicitar unirte a «${g.label}»?' : '¿Unirte a «${g.label}»?',
+      body: approval
+          ? 'Se firma con este dispositivo una solicitud para entrar en el grupo. Sus propietarios (o un admin) la aprueban o la rechazan.'
+          : 'Se firma con este dispositivo tu entrada en el grupo: verás sus sesiones en el tablero y tus sesiones podrán usar sus canales.',
+      action: approval ? 'Firmar y solicitar' : 'Firmar y unirme',
+    );
+    if (!ok || !mounted) return;
+    await _groupAct('group-${g.name}', () => _repo.joinGroup(widget.hostId, widget.team, g.name), g.label);
+  }
+
+  Future<void> _leaveGroup(TeamGroup g, {required bool withdraw}) async {
+    final last = !withdraw && g.members.length == 1;
+    final ok = await _confirmDialog(
+      title: withdraw ? '¿Retirar la solicitud?' : '¿Salir de «${g.label}»?',
+      body: withdraw
+          ? 'Se firma con este dispositivo la retirada de tu solicitud para «${g.label}».'
+          : 'Se firma con este dispositivo tu salida. Tus sesiones unidas a este grupo pierden sus canales de grupo.${last ? ' Eres el último miembro: el grupo se disuelve.' : ''}',
+      action: withdraw ? 'Firmar y retirar' : 'Firmar y salir',
+      danger: !withdraw,
+    );
+    if (!ok || !mounted) return;
+    final done = await _groupAct('group-${g.name}', () => _repo.leaveGroup(widget.hostId, widget.team, g.name), g.label);
+    // The board filtered by a group this user just left would be refused.
+    if (done && !withdraw && mounted && ref.read(teamBoardViewProvider(_k)).group == g.name) {
+      ref.read(teamBoardViewProvider(_k).notifier).set((scope: TeamBoardScope.groups, group: ''));
+    }
+  }
+
+  Future<void> _decideGroup(TeamGroup g, TeamGroupRequest r, bool approve) async {
+    final ok = await _confirmDialog(
+      title: approve ? '¿Aceptar a @${r.user} en «${g.label}»?' : '¿Rechazar a @${r.user}?',
+      body: approve
+          ? 'Se firma con este dispositivo tu aprobación: @${r.user} entra en «${g.label}» y ve sus sesiones y canales.'
+          : 'Se firma con este dispositivo el rechazo de la solicitud de @${r.user} para «${g.label}».',
+      action: approve ? 'Firmar y aprobar' : 'Firmar y rechazar',
+      danger: !approve,
+    );
+    if (!ok || !mounted) return;
+    await _groupAct('request-${g.name}-${r.user}', () => _repo.decideGroupRequest(widget.hostId, widget.team, g.name, r, approve: approve), g.label, user: r.user);
+  }
+
+  Future<void> _createGroup(TeamGroups gs) async {
+    final taken = {for (final g in gs.groups) g.name, ...?ref.read(teamRosterProvider(_k)).value?.channels.map((c) => c.name)};
+    final v = await showDialog<_NewGroup>(context: context, builder: (ctx) => _CreateGroupDialog(taken: taken));
+    if (v == null || !mounted) return;
+    await _groupAct('group-create', () => _repo.createGroup(widget.hostId, widget.team, v.name, display: v.display, join: v.join), v.display.isEmpty ? v.name : v.display);
+  }
+
   // -------------------------------------------------------------------------
   // Build
   // -------------------------------------------------------------------------
@@ -369,6 +458,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     final teamName = roster == null || roster.name.isEmpty ? widget.team : '${roster.name} (${widget.team})';
     final waiting = ref.watch(teamAsksProvider(_k)).value?.waiting ?? 0;
     final outbox = ref.watch(teamOutboxProvider(_k)).value?.length ?? 0;
+    final requests = _groupRequests(ref.watch(teamGroupsProvider(_k)).value).length;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -380,21 +470,41 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
             else ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                child: SegmentedControl<TeamTab>(
-                  options: [
-                    (TeamTab.pendientes, waiting > 0 ? 'Pendientes $waiting' : 'Pendientes'),
-                    (TeamTab.tablero, 'Tablero'),
-                    (TeamTab.miembros, 'Miembros'),
-                    (TeamTab.salida, outbox > 0 ? 'Salida $outbox' : 'Salida'),
-                  ],
-                  value: _tab,
-                  onChanged: (t) => setState(() => _tab = t),
+                // Five tabs do not fit a narrow phone: below the minimum
+                // width the bar scrolls sideways instead of wrapping labels.
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final bar = SegmentedControl<TeamTab>(
+                      options: [
+                        (TeamTab.pendientes, waiting > 0 ? 'Pendientes $waiting' : 'Pendientes'),
+                        (TeamTab.tablero, 'Tablero'),
+                        (TeamTab.grupos, requests > 0 ? 'Grupos $requests' : 'Grupos'),
+                        (TeamTab.miembros, 'Miembros'),
+                        (TeamTab.salida, outbox > 0 ? 'Salida $outbox' : 'Salida'),
+                      ],
+                      value: _tab,
+                      onChanged: (t) => setState(() => _tab = t),
+                    );
+                    const minWidth = 450.0;
+                    if (c.maxWidth >= minWidth) return bar;
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(width: minWidth, child: bar),
+                    );
+                  },
                 ),
               ),
               Expanded(
                 child: switch (_tab) {
                   TeamTab.pendientes => _asyncList(teamAsksProvider(_k), _pendingTab),
-                  TeamTab.tablero => _asyncList(teamBoardProvider(_k), _boardTab),
+                  TeamTab.tablero => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _boardSelector(),
+                      Expanded(child: _asyncList(teamBoardProvider(_k), _boardTab)),
+                    ],
+                  ),
+                  TeamTab.grupos => _asyncList(teamGroupsProvider(_k), _groupsTab),
                   TeamTab.miembros => _asyncList(teamRosterProvider(_k), _membersTab),
                   TeamTab.salida => _asyncList(teamOutboxProvider(_k), _outboxTab),
                 },
@@ -490,6 +600,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
   // --- Pendientes ----------------------------------------------------------
 
   List<Widget> _pendingTab(TeamAskLists l) => [
+    ..._groupRequestsLink(),
     if (l.review.isEmpty && l.owner.isEmpty) _empty('Nada pendiente: ninguna validación espera tu respuesta.'),
     if (l.review.isNotEmpty) ...[
       SectionLabel('Te piden validar · ${l.review.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
@@ -702,7 +813,86 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ),
   );
 
+  /// Join requests this user decides: a link to Grupos from Pendientes.
+  List<Widget> _groupRequestsLink() {
+    final n = _groupRequests(ref.watch(teamGroupsProvider(_k)).value).length;
+    if (n == 0) return const [];
+    return [
+      AppCard(
+        key: const ValueKey('pending-group-requests'),
+        borderColor: AppColors.waitingBorder,
+        padding: EdgeInsets.zero,
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: () => setState(() => _tab = TeamTab.grupos),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.group_add_outlined, size: 20, color: AppColors.waiting),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(n == 1 ? '1 solicitud para unirse a un grupo espera tu decisión' : '$n solicitudes para unirse a grupos esperan tu decisión', style: AppFonts.inter(size: 14))),
+                    Icon(Icons.chevron_right, color: AppColors.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
   // --- Tablero -------------------------------------------------------------
+
+  /// My groups (default), one of my groups, or the whole team (admins).
+  Widget _boardSelector() {
+    final view = ref.watch(teamBoardViewProvider(_k));
+    final gs = ref.watch(teamGroupsProvider(_k)).value;
+    final admin = _status?.isAdmin ?? false;
+    final mine = [...?(ref.watch(teamBoardProvider(_k)).value?.groups ?? gs?.mine)];
+    if (view.group.isNotEmpty && !mine.contains(view.group)) mine.add(view.group);
+    if (mine.isEmpty && !admin) return const SizedBox.shrink();
+    void pick(TeamBoardScope scope, String group) => ref.read(teamBoardViewProvider(_k).notifier).set((scope: scope, group: group));
+    return SingleChildScrollView(
+      key: const ValueKey('board-view'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Row(
+        children: [
+          FilterPill(
+            key: const ValueKey('board-view-mine'),
+            label: 'Mis grupos',
+            selected: view.scope == TeamBoardScope.groups && view.group.isEmpty,
+            onTap: () => pick(TeamBoardScope.groups, ''),
+          ),
+          for (final g in mine) ...[
+            const SizedBox(width: 6),
+            FilterPill(
+              key: ValueKey('board-view-group-$g'),
+              label: gs?.group(g)?.label ?? g,
+              selected: view.scope == TeamBoardScope.groups && view.group == g,
+              onTap: () => pick(TeamBoardScope.groups, g),
+            ),
+          ],
+          if (admin) ...[
+            const SizedBox(width: 6),
+            FilterPill(key: const ValueKey('board-view-team'), label: 'Todo el equipo', selected: view.scope == TeamBoardScope.team, onTap: () => pick(TeamBoardScope.team, '')),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _boardViewText(TeamBoard b) {
+    if (b.scope == TeamBoardScope.team) return 'Todas las sesiones del equipo (vista de admin).';
+    if (b.group.isNotEmpty) return 'Solo las sesiones del grupo ${ref.watch(teamGroupsProvider(_k)).value?.group(b.group)?.label ?? b.group}.';
+    return 'Tus sesiones, las de tus grupos y las sin grupo de los canales que lees.';
+  }
 
   bool _canForce(TeamLease l) {
     final st = _status;
@@ -720,6 +910,8 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     final resources = ref.watch(teamRosterProvider(_k)).value?.resources ?? const <TeamResource>[];
     final leased = {for (final l in b.leases) l.resource};
     return [
+      Text(_boardViewText(b), key: const ValueKey('board-view-text'), style: AppText.caption),
+      const SizedBox(height: 8),
       const SectionLabel('Personas', padding: EdgeInsets.fromLTRB(2, 4, 2, 8)),
       if (b.members.isEmpty) _empty('Nadie publica sesiones en el tablero todavía.'),
       for (final m in b.members) ...[_boardMember(m), const SizedBox(height: 10)],
@@ -819,6 +1011,14 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
             Text([statusLabel(s.status), if (total > 0) '$done/$total tareas'].join(' · '), style: AppText.caption),
           ],
         ),
+        if (s.group.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 16, top: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TagChip(ref.watch(teamGroupsProvider(_k)).value?.group(s.group)?.label ?? s.group, key: ValueKey('board-session-group-${s.name}')),
+            ),
+          ),
         for (final t in blocked)
           Padding(
             padding: const EdgeInsets.only(left: 16, top: 4),
@@ -871,6 +1071,164 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
                 onPressed: busy ? null : () => _forceRelease(l),
               ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --- Grupos --------------------------------------------------------------
+
+  /// Open join requests this user decides (owners, or admins), not its own.
+  List<(TeamGroup, TeamGroupRequest)> _groupRequests(TeamGroups? gs) {
+    if (gs == null) return const [];
+    final admin = _status?.isAdmin ?? false;
+    return [
+      for (final g in gs.groups)
+        if (gs.canApprove(g, isAdmin: admin))
+          for (final r in g.pending)
+            if (r.user != gs.user) (g, r),
+    ];
+  }
+
+  List<Widget> _groupsTab(TeamGroups gs) {
+    final requests = _groupRequests(gs);
+    bool involved(TeamGroup g) => g.members.contains(gs.user) || gs.requested.contains(g.name) || g.pending.any((r) => r.user == gs.user);
+    final mine = [for (final g in gs.groups) if (involved(g)) g];
+    final others = [for (final g in gs.groups) if (!involved(g)) g];
+    final creating = _busy.contains('group-create');
+    return [
+      Text('Tus grupos deciden qué sesiones ves en el tablero y a qué canales de grupo puede unirse una sesión. Cada cambio se firma con este dispositivo.', style: AppText.caption),
+      const SizedBox(height: 10),
+      if (gs.canCreate && _canOperate) ...[
+        AppButton(
+          key: const ValueKey('group-create'),
+          label: creating ? 'Firmando…' : 'Crear grupo',
+          icon: Icons.add,
+          style: AppButtonStyle.soft,
+          expand: true,
+          onPressed: creating ? null : () => _createGroup(gs),
+        ),
+        const SizedBox(height: 6),
+      ] else if (!gs.canCreate && gs.adminsOnlyCreate) ...[
+        Text('En este equipo solo los admins crean grupos.', style: AppText.caption),
+        const SizedBox(height: 6),
+      ],
+      if (requests.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        SectionLabel('Solicitudes por decidir · ${requests.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+        for (final (g, r) in requests) ...[_requestCard(g, r), const SizedBox(height: 10)],
+      ],
+      const SizedBox(height: 8),
+      SectionLabel('Tus grupos · ${mine.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      if (mine.isEmpty) _empty('Aún no estás en ningún grupo.'),
+      for (final g in mine) ...[_groupCard(gs, g), const SizedBox(height: 10)],
+      if (others.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        SectionLabel('Otros grupos · ${others.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+        for (final g in others) ...[_groupCard(gs, g), const SizedBox(height: 10)],
+      ],
+      Text('Roster v${gs.rosterVersion}', style: AppText.caption),
+    ];
+  }
+
+  Widget _requestCard(TeamGroup g, TeamGroupRequest r) {
+    final busy = _busy.contains('request-${g.name}-${r.user}');
+    final can = _canOperate && !busy;
+    return AppCard(
+      key: ValueKey('group-request-${g.name}-${r.user}'),
+      borderColor: AppColors.waitingBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('@${r.user} quiere entrar en ${g.label}', style: AppText.cardTitle),
+          _meta([g.name, relativeTime(DateTime.tryParse(r.at))]),
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(key: ValueKey('group-approve-${g.name}-${r.user}'), label: 'Aprobar', expand: true, onPressed: can ? () => _decideGroup(g, r, true) : null),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(
+                    key: ValueKey('group-deny-${g.name}-${r.user}'),
+                    label: 'Rechazar',
+                    style: AppButtonStyle.danger,
+                    expand: true,
+                    onPressed: can ? () => _decideGroup(g, r, false) : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(busy ? 'Firmando…' : 'Tu decisión se firma con este dispositivo.', style: AppText.caption),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _groupCard(TeamGroups gs, TeamGroup g) {
+    final me = gs.user;
+    final member = g.members.contains(me);
+    final owner = g.owners.contains(me);
+    final requested = !member && (gs.requested.contains(g.name) || g.pending.any((r) => r.user == me));
+    // Roster-declared groups pin the people they list: the app cannot sign
+    // them out (an admin edits the roster).
+    final pinned = member && g.fromRoster;
+    final busy = _busy.contains('group-${g.name}');
+    final others = g.pending.where((r) => r.user != me).length;
+    Widget action(String label, VoidCallback f, {AppButtonStyle style = AppButtonStyle.accent, required String key}) => Align(
+      alignment: Alignment.centerLeft,
+      child: AppButton(key: ValueKey(key), label: busy ? 'Firmando…' : label, style: style, radius: 10, fontSize: 13, onPressed: busy ? null : f),
+    );
+    return AppCard(
+      key: ValueKey('group-${g.name}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (g.fromRoster) ...[Icon(Icons.push_pin_outlined, size: 16, color: AppColors.muted, semanticLabel: 'del roster'), const SizedBox(width: 6)],
+              Expanded(child: Text(g.label, style: AppText.cardTitle)),
+            ],
+          ),
+          _meta([g.name, g.members.length == 1 ? '1 miembro' : '${g.members.length} miembros', if (g.owners.isNotEmpty) 'propietarios: ${g.owners.join(', ')}']),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              TagChip(teamGroupJoinLabel(g.join)),
+              if (g.fromRoster) TagChip('del roster', key: ValueKey('group-pinned-${g.name}')),
+              if (owner)
+                TagChip('tú: propietario', bg: AppColors.accentBg, fg: AppColors.accentLight)
+              else if (member)
+                TagChip('tú: miembro', bg: AppColors.successBg, fg: AppColors.successText),
+              if (requested) TagChip('tú: solicitado', bg: AppColors.waitingBg, fg: AppColors.waiting),
+              if (others > 0) TagChip(others == 1 ? '1 solicitud' : '$others solicitudes'),
+            ],
+          ),
+          if (g.channels.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(g.channels.map((c) => '#$c').join('  '), style: AppFonts.mono(size: 12.5, color: AppColors.secondary)),
+          ],
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            if (pinned)
+              Text('El roster te fija en este grupo: solo un admin puede sacarte.', style: AppText.caption)
+            else if (member)
+              action('Salir', () => _leaveGroup(g, withdraw: false), style: AppButtonStyle.outline, key: 'group-leave-${g.name}')
+            else if (requested)
+              action('Retirar solicitud', () => _leaveGroup(g, withdraw: true), style: AppButtonStyle.outline, key: 'group-withdraw-${g.name}')
+            else
+              switch (g.join) {
+                TeamGroupJoinMode.open => action('Unirme', () => _joinGroup(g), key: 'group-join-${g.name}'),
+                TeamGroupJoinMode.approval => action('Solicitar unirme', () => _joinGroup(g), key: 'group-join-${g.name}'),
+                TeamGroupJoinMode.closed => Text('Grupo cerrado: solo un admin puede añadirte en el roster.', style: AppText.caption),
+              },
           ],
         ],
       ),
@@ -1144,6 +1502,89 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         TextButton(key: widget.actionKey, onPressed: ok ? () => Navigator.pop(context, v) : null, child: Text(widget.action)),
+      ],
+    );
+  }
+}
+
+typedef _NewGroup = ({String name, String display, TeamGroupJoinMode join});
+
+/// "Crear grupo": name (§18.2 syntax, not taken), optional display name and
+/// join mode. Pops with the new group; the screen signs it.
+class _CreateGroupDialog extends StatefulWidget {
+  const _CreateGroupDialog({required this.taken});
+  final Set<String> taken;
+
+  @override
+  State<_CreateGroupDialog> createState() => _CreateGroupDialogState();
+}
+
+class _CreateGroupDialogState extends State<_CreateGroupDialog> {
+  final _name = TextEditingController();
+  final _display = TextEditingController();
+  TeamGroupJoinMode _join = TeamGroupJoinMode.open;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _display.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _name.text.trim();
+    final display = _display.text.trim();
+    final String? error;
+    if (name.isNotEmpty && !teamGroupNameRe.hasMatch(name)) {
+      error = 'Solo minúsculas, números, «.», «_» y «-» (hasta 64)';
+    } else if (widget.taken.contains(name)) {
+      error = 'Ya hay un grupo o canal con ese nombre';
+    } else if (utf8.encode(display).length > 128) {
+      error = 'El nombre visible es demasiado largo';
+    } else {
+      error = null;
+    }
+    final ok = name.isNotEmpty && error == null;
+    return AlertDialog(
+      title: Text('Crear grupo', style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(key: const ValueKey('group-create-name'), controller: _name, hint: 'nombre (backend, ops-db)', mono: true, onChanged: (_) => setState(() {})),
+            if (error != null) ...[const SizedBox(height: 6), Text(error, key: const ValueKey('group-create-error'), style: AppText.caption.copyWith(color: AppColors.danger))],
+            const SizedBox(height: 10),
+            AppTextField(key: const ValueKey('group-create-display'), controller: _display, hint: 'Nombre visible (opcional)', onChanged: (_) => setState(() {})),
+            const SizedBox(height: 12),
+            Text('Quién entra', style: AppFonts.inter(size: 13, color: AppColors.secondary)),
+            const SizedBox(height: 6),
+            SegmentedControl<TeamGroupJoinMode>(
+              key: const ValueKey('group-create-join'),
+              radio: true,
+              options: const [(TeamGroupJoinMode.open, 'Abierto'), (TeamGroupJoinMode.approval, 'Aprobación'), (TeamGroupJoinMode.closed, 'Cerrado')],
+              value: _join,
+              onChanged: (v) => setState(() => _join = v),
+            ),
+            const SizedBox(height: 6),
+            Text(switch (_join) {
+              TeamGroupJoinMode.open => 'Cualquier miembro del equipo se une directamente.',
+              TeamGroupJoinMode.approval => 'Cada solicitud la aprueba un propietario (o un admin).',
+              TeamGroupJoinMode.closed => 'Nadie se une desde la app: solo un admin en el roster.',
+            }, style: AppText.caption),
+            const SizedBox(height: 10),
+            Text('Se firma con este dispositivo; quedas como propietario y el grupo tiene su canal #${name.isEmpty ? 'nombre' : name}.', style: AppText.caption),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        TextButton(
+          key: const ValueKey('group-create-confirm'),
+          onPressed: ok ? () => Navigator.pop<_NewGroup>(context, (name: name, display: display, join: _join)) : null,
+          child: const Text('Firmar y crear'),
+        ),
       ],
     );
   }

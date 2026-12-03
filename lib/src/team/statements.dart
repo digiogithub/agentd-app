@@ -464,6 +464,290 @@ String askQhash({
   required String created,
 }) => AskStatement(team: team, ask: ask, from: from, to: to, question: question, options: options, task: task, created: created).qhash();
 
+/// Group join modes (roster `groups[].join` and group_create's `join`).
+abstract final class GroupJoin {
+  /// Any eligible member joins at once (the default).
+  static const open = 'open';
+
+  /// A join waits for an owner's (or admin's) group_approve.
+  static const approval = 'approval';
+
+  /// Only the roster's members; self-joins have no effect.
+  static const closed = 'closed';
+}
+
+/// Group limits (Go constants, design §18.12).
+abstract final class GroupLimits {
+  /// Groups per team, roster and ledger groups together.
+  static const maxGroups = 128;
+
+  /// Memberships plus pending requests of one user.
+  static const maxGroupsPerUser = 32;
+
+  /// Display name bytes.
+  static const maxDisplay = 128;
+  static const maxStatementsPerHour = 30;
+  static const maxLedgerFetch = 1000;
+  static const maxLedgerEntries = 65536;
+
+  /// A new statement's `at` may be at most this far in the future...
+  static const clockSkew = Duration(minutes: 5);
+
+  /// ...and at most this old.
+  static const maxAge = Duration(hours: 1);
+}
+
+/// Whether [s] fits a group display name: at most 128 bytes, no control
+/// characters (Go `ValidGroupDisplay`).
+bool validGroupDisplay(String s) => utf8.encode(s).length <= GroupLimits.maxDisplay && !s.runes.any((r) => r < 0x20 || r == 0x7f);
+
+/// Whether [s] is a join mode ("" is not).
+bool validJoinMode(String s) => s == GroupJoin.open || s == GroupJoin.approval || s == GroupJoin.closed;
+
+/// Group statement types (design §18.3).
+abstract final class GroupStatementType {
+  static const create = 'group_create';
+  static const join = 'group_join';
+  static const leave = 'group_leave';
+  static const approve = 'group_approve';
+
+  static const all = [create, join, leave, approve];
+}
+
+/// group_approve decisions.
+abstract final class GroupDecision {
+  static const approve = 'approve';
+  static const deny = 'deny';
+}
+
+/// One member-signed group ledger statement (Go `GroupStatement`). [type]
+/// selects the lines, in canonical order:
+///
+///     group_create:  team user seq prev roster group display join at
+///     group_join:    team user seq prev roster group at
+///     group_leave:   team user seq prev roster group at
+///     group_approve: team user seq prev roster group member request decision at
+///
+/// [user] is the signer; [seq] starts at 1 per user; [prev] is the hex
+/// SHA-256 of the user's previous group statement ([genesisPrev] for seq 1);
+/// [roster] is the roster version the signer saw. Fields that do not belong
+/// to the type must be empty.
+class GroupStatement extends Statement {
+  const GroupStatement({
+    required this.type,
+    required this.team,
+    required this.user,
+    required this.seq,
+    required this.prev,
+    required this.roster,
+    required this.group,
+    this.display = '',
+    this.join = '',
+    this.member = '',
+    this.request = '',
+    this.decision = '',
+    required this.at,
+  });
+
+  /// group_create: [display] may be empty; [join] is open | approval | closed.
+  const GroupStatement.create({
+    required this.team,
+    required this.user,
+    required this.seq,
+    required this.prev,
+    required this.roster,
+    required this.group,
+    this.display = '',
+    this.join = GroupJoin.open,
+    required this.at,
+  }) : type = GroupStatementType.create,
+       member = '',
+       request = '',
+       decision = '';
+
+  const GroupStatement.join({
+    required this.team,
+    required this.user,
+    required this.seq,
+    required this.prev,
+    required this.roster,
+    required this.group,
+    required this.at,
+  }) : type = GroupStatementType.join,
+       display = '',
+       join = '',
+       member = '',
+       request = '',
+       decision = '';
+
+  const GroupStatement.leave({
+    required this.team,
+    required this.user,
+    required this.seq,
+    required this.prev,
+    required this.roster,
+    required this.group,
+    required this.at,
+  }) : type = GroupStatementType.leave,
+       display = '',
+       join = '',
+       member = '',
+       request = '',
+       decision = '';
+
+  /// group_approve: [request] is the `pending[].request` of [member]'s join.
+  const GroupStatement.approve({
+    required this.team,
+    required this.user,
+    required this.seq,
+    required this.prev,
+    required this.roster,
+    required this.group,
+    required this.member,
+    required this.request,
+    required this.decision,
+    required this.at,
+  }) : type = GroupStatementType.approve,
+       display = '',
+       join = '';
+
+  factory GroupStatement.fromJson(Map<String, Object?> j) => GroupStatement(
+    type: _str(j, 'type'),
+    team: _str(j, 'team'),
+    user: _str(j, 'user'),
+    seq: _uint(j, 'seq'),
+    prev: _str(j, 'prev'),
+    roster: _uint(j, 'roster'),
+    group: _str(j, 'group'),
+    display: _str(j, 'display'),
+    join: _str(j, 'join'),
+    member: _str(j, 'member'),
+    request: _str(j, 'request'),
+    decision: _str(j, 'decision'),
+    at: _str(j, 'at'),
+  );
+
+  @override
+  final String type;
+  final String team;
+  final String user;
+  final int seq;
+  final String prev;
+  final int roster;
+  final String group;
+  final String display;
+  final String join;
+  final String member;
+  final String request;
+  final String decision;
+  final String at;
+
+  @override
+  Uint8List bytes() {
+    if (!GroupStatementType.all.contains(type)) throw TeamFormatException('group statement type "$type"');
+    final w = _Builder(type);
+    w.check(validTeamName(team), 'team "$team"');
+    w.check(validTeamUser(user), 'user "$user"');
+    w.check(seq >= 1, 'seq must be >= 1');
+    w.check(seq == 1 && prev == genesisPrev || seq > 1 && validHash(prev), 'prev "$prev" does not fit seq $seq');
+    w.check(roster >= 1, 'roster must be >= 1');
+    w.check(validTeamName(group), 'group "$group"');
+    final create = type == GroupStatementType.create;
+    final approve = type == GroupStatementType.approve;
+    if (create) {
+      w.check(validGroupDisplay(display), 'display');
+      w.check(validJoinMode(join), 'join "$join"');
+    } else {
+      w.check(display.isEmpty && join.isEmpty, 'display/join only in group_create');
+    }
+    if (approve) {
+      w.check(validTeamUser(member), 'member "$member"');
+      w.check(validHash(request), 'request hash "$request"');
+      w.check(decision == GroupDecision.approve || decision == GroupDecision.deny, 'decision "$decision"');
+    } else {
+      w.check(member.isEmpty && request.isEmpty && decision.isEmpty, 'member/request/decision only in group_approve');
+    }
+    w.field('team', team);
+    w.field('user', user);
+    w.field('seq', '$seq');
+    w.field('prev', prev);
+    w.field('roster', '$roster');
+    w.field('group', group);
+    if (create) {
+      w.field('display', display);
+      w.field('join', join);
+    }
+    if (approve) {
+      w.field('member', member);
+      w.field('request', request);
+      w.field('decision', decision);
+    }
+    w.time('at', at);
+    return w.done();
+  }
+
+  /// Hex SHA-256 of the statement bytes (the next statement's prev, a
+  /// group_approve's request); "" when the statement is invalid.
+  String get hash {
+    try {
+      return this.sha256Hex();
+    } on TeamFormatException {
+      return '';
+    }
+  }
+
+  /// Checks the time at acceptance: not older than an hour, not more than 5
+  /// minutes in the future (Go `CheckFresh`). Folding never checks it.
+  void checkFresh(DateTime now) {
+    final t = parseTeamTime(at);
+    if (t.isAfter(now.add(GroupLimits.clockSkew)) || t.isBefore(now.subtract(GroupLimits.maxAge))) {
+      throw TeamFormatException('at $at is outside the accepted window');
+    }
+  }
+
+  /// The flat wire fields (Go JSON names; seq and roster are numbers; absent
+  /// fields are left out).
+  @override
+  Map<String, Object?> toJson() => {
+    'type': type,
+    'team': team,
+    'user': user,
+    'seq': seq,
+    'prev': prev,
+    'roster': roster,
+    'group': group,
+    if (display.isNotEmpty) 'display': display,
+    if (join.isNotEmpty) 'join': join,
+    if (member.isNotEmpty) 'member': member,
+    if (request.isNotEmpty) 'request': request,
+    if (decision.isNotEmpty) 'decision': decision,
+    'at': at,
+  };
+}
+
+/// A signed group statement on the wire: `{type, team, user, seq, prev,
+/// roster, group, display?, join?, member?, request?, decision?, at, kid,
+/// sig}` (Go `SignedGroupStatement`).
+typedef SignedGroupStatement = SignedStatement<GroupStatement>;
+
+/// Parses a signed group statement wire object.
+SignedGroupStatement signedGroupStatementFromJson(Map<String, Object?> j) => SignedStatement.fromJson(j, GroupStatement.fromJson);
+
+/// One accepted group statement with its ledger position (Go `LedgerEntry`:
+/// the wire object plus `lseq`, assigned by the hub in acceptance order).
+class LedgerEntry {
+  const LedgerEntry(this.lseq, this.signed);
+
+  factory LedgerEntry.fromJson(Map<String, Object?> j) => LedgerEntry(_uint(j, 'lseq'), signedGroupStatementFromJson(j));
+
+  final int lseq;
+  final SignedGroupStatement signed;
+
+  GroupStatement get statement => signed.statement;
+
+  Map<String, Object?> toJson() => {'lseq': lseq, ...signed.toJson()};
+}
+
 /// Returns the SPKI DER of a key id; throws [TeamUnknownKidException] (or
 /// another [TeamException]) when it cannot.
 typedef PubResolver = Uint8List Function(String kid);

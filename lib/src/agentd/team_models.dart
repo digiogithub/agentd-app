@@ -292,10 +292,11 @@ class AgentdTeamAsk {
 
 /// A session's team membership (`team_join` result, `SessionInfo.team`).
 class AgentdTeamJoin {
-  const AgentdTeamJoin({required this.name, required this.team, this.channels = const [], this.caps = const [], this.delivery = '', this.outbound = ''});
+  const AgentdTeamJoin({required this.name, required this.team, this.group = '', this.channels = const [], this.caps = const [], this.delivery = '', this.outbound = ''});
   factory AgentdTeamJoin.fromJson(Json j, {String name = ''}) => AgentdTeamJoin(
     name: _s(j['name']).isEmpty ? name : _s(j['name']),
     team: _s(j['team']),
+    group: _s(j['group']),
     channels: _sl(j['channels']),
     caps: _sl(j['caps']),
     delivery: _s(j['delivery']),
@@ -312,6 +313,9 @@ class AgentdTeamJoin {
 
   final String name;
   final String team;
+
+  /// The session's group ('' = none).
+  final String group;
   final List<String> channels;
   final List<String> caps;
   final String delivery;
@@ -320,6 +324,7 @@ class AgentdTeamJoin {
   TeamJoin toContract() => TeamJoin(
     session: name,
     team: team,
+    group: group,
     channels: channels,
     caps: caps,
     delivery: delivery.isEmpty ? 'mentions' : delivery,
@@ -353,6 +358,9 @@ TeamLease teamLeaseFromJson(Json j) => TeamLease(
 TeamBoard teamBoardFromJson(String team, Json j) => TeamBoard(
   team: team,
   digest: _s(j['digest']),
+  scope: _s(j['scope']) == 'team' ? TeamBoardScope.team : TeamBoardScope.groups,
+  group: _s(j['group']),
+  groups: _sl(j['groups']),
   members: [
     for (final m in _l(j['members']))
       TeamBoardMember(
@@ -362,6 +370,7 @@ TeamBoard teamBoardFromJson(String team, Json j) => TeamBoard(
           for (final s in _l(_m(m)['sessions']))
             TeamBoardSession(
               name: _s(_m(s)['name']),
+              group: _s(_m(s)['group']),
               status: _boardStatus(_s(_m(s)['status'])),
               attention: _b(_m(s)['attention']),
               turn: _i(_m(s)['turn']),
@@ -383,6 +392,60 @@ TeamBoard teamBoardFromJson(String team, Json j) => TeamBoard(
   leases: [for (final l in _l(j['leases'])) teamLeaseFromJson(_m(l))],
 );
 
+TeamGroupJoinMode teamGroupJoinMode(String s) => switch (s) {
+  'approval' => TeamGroupJoinMode.approval,
+  'closed' => TeamGroupJoinMode.closed,
+  _ => TeamGroupJoinMode.open,
+};
+
+TeamGroupResult teamGroupResult(String s) => switch (s) {
+  'created' => TeamGroupResult.created,
+  'member' => TeamGroupResult.member,
+  'pending' => TeamGroupResult.pending,
+  'left' => TeamGroupResult.left,
+  'withdrawn' => TeamGroupResult.withdrawn,
+  'dissolved' => TeamGroupResult.dissolved,
+  'approved' => TeamGroupResult.approved,
+  'denied' => TeamGroupResult.denied,
+  _ => TeamGroupResult.unknown,
+};
+
+TeamGroup teamGroupFromJson(Json j) => TeamGroup(
+  name: _s(j['name']),
+  display: _s(j['display']),
+  join: teamGroupJoinMode(_s(j['join'])),
+  fromRoster: _s(j['source']) == 'roster',
+  owners: _sl(j['owners']),
+  members: _sl(j['members']),
+  pending: [
+    for (final p in _l(j['pending']))
+      TeamGroupRequest(user: _s(_m(p)['user']), request: _s(_m(p)['request']), at: _s(_m(p)['at']), lseq: _i(_m(p)['lseq'])),
+  ],
+  channels: _sl(j['channels']),
+);
+
+/// `team_groups` result (the chain position: [teamGroupsSelfChain]).
+TeamGroups teamGroupsFromJson(Json j) {
+  final self = _m(j['self']);
+  return TeamGroups(
+    team: _s(j['team']),
+    user: _s(self['user']),
+    rosterVersion: _i(j['roster_version']),
+    canCreate: _b(j['can_create']),
+    adminsOnlyCreate: _s(j['groups_create']) == 'admins',
+    groups: [for (final g in _l(j['groups'])) teamGroupFromJson(_m(g))]..sort((a, b) => a.name.compareTo(b.name)),
+    mine: _sl(self['groups']),
+    requested: _sl(self['pending']),
+  );
+}
+
+/// The next `seq` / `prev` this host's user signs with (`team_groups.self`).
+({int seq, String prev}) teamGroupsSelfChain(Json j) {
+  final self = _m(j['self']);
+  final prev = _s(self['next_prev']);
+  return (seq: _i(self['next_seq']), prev: prev.isEmpty ? '-' : prev);
+}
+
 TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
   id: _i(j['id']),
   session: _s(j['name']),
@@ -393,7 +456,7 @@ TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
 );
 
 /// Bus event kinds of team channels (humans only).
-const teamEventKinds = ['team.status', 'team.roster', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop'];
+const teamEventKinds = ['team.status', 'team.roster', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop', 'team.group'];
 
 /// The `team_*` ops (humans; relay owner devices with scope >= operate;
 /// admin-only ops also need the team role admin).
@@ -421,9 +484,11 @@ extension AgentdTeamOps on AgentdClient {
     return (_s(r['kid']), _s(r['state']));
   }
 
-  Future<AgentdTeamJoin> teamJoin({required String name, required String team, required List<String> channels, required List<String> caps, String? delivery, String? outbound}) async =>
+  /// [group]: the one group the session joins (null keeps the current one,
+  /// '' leaves it: team-wide channels only).
+  Future<AgentdTeamJoin> teamJoin({required String name, required String team, String? group, required List<String> channels, required List<String> caps, String? delivery, String? outbound}) async =>
       AgentdTeamJoin.fromJson(
-        await _team('team_join', {'name': name, 'team': team, 'channels': channels, 'caps': caps, 'delivery': ?delivery, 'outbound': ?outbound}),
+        await _team('team_join', {'name': name, 'team': team, 'group': ?group, 'channels': channels, 'caps': caps, 'delivery': ?delivery, 'outbound': ?outbound}),
         name: name,
       );
 
@@ -451,7 +516,29 @@ extension AgentdTeamOps on AgentdClient {
   Future<String> teamAskForward(String team, {required String ask, required String to}) async =>
       _s((await _team('team_ask_forward', {'team': team, 'ask': ask, 'to': to}))['ask']);
 
-  Future<Json> teamBoard(String team, {String? sinceDigest}) => _team('team_board', {'team': team, 'since_digest': ?sinceDigest});
+  /// [scope] `groups` (default) | `team` (admins); [group] filters one group.
+  Future<Json> teamBoard(String team, {String? sinceDigest, String? scope, String? group}) =>
+      _team('team_board', {'team': team, 'since_digest': ?sinceDigest, 'scope': ?scope, 'group': ?group});
+
+  /// `team_groups`: the daemon's fold of the roster groups and the ledger,
+  /// and the chain position ([nextSeq], [nextPrev]) of this host's user's
+  /// next signed group statement.
+  Future<({TeamGroups groups, int nextSeq, String nextPrev})> teamGroups(String team) async {
+    final j = await _team('team_groups', {'team': team});
+    final c = teamGroupsSelfChain(j);
+    return (groups: teamGroupsFromJson(j), nextSeq: c.seq, nextPrev: c.prev);
+  }
+
+  /// Sends an app-signed group statement (the flat wire object); answers
+  /// the state it produced.
+  Future<TeamGroupResult> teamGroupStatement(String team, {required Json statement}) async =>
+      teamGroupResult(_s((await _team('team_group_statement', {'team': team, 'statement': statement}))['state']));
+
+  /// `team_group_ledger`: raw entries after [afterLseq] (pages of 1000).
+  Future<({List<Json> entries, int head, bool more})> teamGroupLedger(String team, {int afterLseq = 0}) async {
+    final r = await _team('team_group_ledger', {'team': team, if (afterLseq > 0) 'after_lseq': afterLseq});
+    return (entries: [for (final e in _l(r['entries'])) _m(e)], head: _i(r['head']), more: _b(r['more']));
+  }
 
   Future<List<TeamOutboxItem>> teamOutbox({String? team}) async {
     final r = await _team('team_outbox', {'team': ?team});

@@ -206,7 +206,7 @@ against agentd's Go test vectors (`test/team/testdata/statements.json`).
 When a host's agentd is linked to a team (`agentd team join`), the app shows it in Ajustes >
 **Equipo** (one row per team and host, with its link state and how many validations wait for you)
 and, when something waits, a banner on the Panel ("N validaciones de equipo pendientes"). A team
-push (`team_ask`, `team_confirm`) opens the same screen. **Equipo** has four tabs:
+push (`team_ask`, `team_confirm`, `team_group_request`) opens the same screen. **Equipo** has five tabs:
 
 - **Pendientes**: cross asks that need you. As a reviewer you read the whole question and answer
   Aprobar / Rechazar / Pedir cambios with an optional comment; the answer is signed with this
@@ -215,13 +215,20 @@ push (`team_ask`, `team_confirm`) opens the same screen. **Equipo** has four tab
   optional instruction for the agent, or forward the ask to `@user` / `area:x`. With the team
   policy `owner_first` you also approve your agent's question before reviewers see it. Closed asks
   are listed collapsed.
-- **Tablero**: per person their sessions (status, task progress, blocked tasks), open asks, and
+- **Tablero**: by default the sessions of your groups (pick one group, or the whole team as an
+  admin); per person their sessions (status, task progress, blocked tasks), open asks, and
   shared resources with their leases; stewards and admins can force a release (signed).
+- **Grupos**: the team's groups (from the roster or created by members). Join an open group, ask
+  to join an approval group, leave a group or withdraw a request; owners and admins approve or deny
+  join requests (counted on the tab and in Pendientes); "Crear grupo" with a name, display name and
+  join mode (open, approval, closed). Every action is signed with this device's key. Groups listed
+  by the roster cannot be left from the app.
 - **Miembros**: the roster, this device's key and "Registrar este dispositivo" when it is not in
   the roster yet; admins approve pending members (with a role and areas) and devices, which signs
   the next roster version.
 - **Salida**: messages of sessions with outbound review, sent or dropped by you.
 
-In a session, Más acciones > **Equipo** joins the agent to the team: channels, permissions (post,
+In a session, Más acciones > **Equipo** joins the agent to the team: at most one of your groups
+(which offers that group's channels besides the team-wide ones), channels, permissions (post,
 direct messages, asks, resources, board; read is always on), what reaches it (mentions, digest,
 everything) and whether its messages leave directly or after your review.

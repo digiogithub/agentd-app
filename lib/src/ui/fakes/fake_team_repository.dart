@@ -43,6 +43,7 @@ class FakeTeamRepository implements TeamRepository {
   late List<TeamLease> _leases;
   late TeamRoster _roster;
   final Map<String, TeamJoin> _joins = {};
+  late List<TeamGroup> _groups;
   int _seq = 100;
 
   String _ts(Duration ago) => _now.subtract(ago).toUtc().toIso8601String().replaceFirst(RegExp(r'\.\d+Z$'), 'Z');
@@ -127,6 +128,20 @@ class FakeTeamRepository implements TeamRepository {
     );
     _outbox = [
       TeamOutboxItem(id: 41, session: 'claude@agentd', to: 'team:acme/#backend', subject: 'migración', body: 'He terminado la migración de la tabla orders; ¿alguien tiene una sesión abierta contra staging-db?', createdAt: _now.subtract(const Duration(minutes: 3))),
+    ];
+    _groups = [
+      const TeamGroup(name: 'backend', display: 'Backend', fromRoster: true, owners: ['ana'], members: ['ana', me], channels: ['backend', 'backend-ci']),
+      TeamGroup(
+        name: 'ops',
+        display: 'Operaciones',
+        join: TeamGroupJoinMode.approval,
+        owners: const [me],
+        members: const [me],
+        pending: [TeamGroupRequest(user: 'beto', request: 'f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01', at: _ts(const Duration(minutes: 7)), lseq: 3)],
+        channels: const ['ops'],
+      ),
+      const TeamGroup(name: 'sec', display: 'Seguridad', join: TeamGroupJoinMode.closed, fromRoster: true, members: ['ana'], channels: ['sec']),
+      const TeamGroup(name: 'web', display: 'Web', owners: ['beto'], members: ['beto'], channels: ['web']),
     ];
     _leases = [
       TeamLease(
@@ -328,8 +343,13 @@ class FakeTeamRepository implements TeamRepository {
 
   @override
   Future<TeamJoin> join(String hostId, TeamJoin join) async {
-    calls.add(FakeCall('join', hostId, arg: '${join.session}:${join.channels.join(',')}:${join.caps.join(',')}:${join.delivery}:${join.outbound}'));
+    calls.add(FakeCall('join', hostId, arg: '${join.session}:${join.channels.join(',')}:${join.caps.join(',')}:${join.delivery}:${join.outbound}${join.group.isEmpty ? '' : ':${join.group}'}'));
     await _check();
+    if (join.group.isNotEmpty) {
+      final g = _groups.where((g) => g.name == join.group).firstOrNull;
+      if (g == null) throw const TeamException(TeamFailure.notFound, 'no such group');
+      if (!g.members.contains(me)) throw const TeamException(TeamFailure.forbidden, 'not a member of that group');
+    }
     _joins['$hostId/${join.session}'] = join;
     return join;
   }
@@ -348,24 +368,50 @@ class FakeTeamRepository implements TeamRepository {
       if (left.isEmpty) {
         _joins.remove(key);
       } else {
-        _joins[key] = TeamJoin(session: j.session, team: j.team, channels: left, caps: j.caps, delivery: j.delivery, outbound: j.outbound);
+        _joins[key] = TeamJoin(session: j.session, team: j.team, group: j.group, channels: left, caps: j.caps, delivery: j.delivery, outbound: j.outbound);
       }
     }
   }
 
   @override
-  Future<TeamBoard> board(String hostId, String team) async {
+  Future<TeamBoard> board(String hostId, String team, {TeamBoardScope scope = TeamBoardScope.groups, String group = ''}) async {
+    calls.add(FakeCall('board', hostId, arg: '${scope.name}:$group'));
     await _check();
+    if (scope == TeamBoardScope.team && !admin) throw const TeamException(TeamFailure.forbidden, 'admins only');
+    final mine = [for (final g in _groups) if (g.members.contains(me)) g.name];
+    if (group.isNotEmpty && !mine.contains(group) && !admin) throw const TeamException(TeamFailure.forbidden, 'not in that group');
+    bool visible(TeamBoardSession s) => switch ((scope, group)) {
+      (TeamBoardScope.team, _) => true,
+      (_, final g) when g.isNotEmpty => s.group == g,
+      _ => s.group.isEmpty || mine.contains(s.group),
+    };
+    final members = [
+      for (final m in _boardMembers())
+        if (m.user == me && group.isEmpty) m else TeamBoardMember(user: m.user, display: m.display, sessions: [for (final s in m.sessions) if (visible(s)) s]),
+    ].where((m) => m.sessions.isNotEmpty).toList();
     return TeamBoard(
       team: team,
+      scope: scope,
+      group: group,
+      groups: mine,
       digest: 'd${_asks.length}${_leases.length}',
-      members: [
+      members: members,
+      asks: [
+        for (final a in _asks)
+          TeamBoardAsk(ask: a.ask, from: a.from, to: a.to, state: a.state, age: _now.difference(a.createdAt ?? _now)),
+      ],
+      leases: _leases,
+    );
+  }
+
+  List<TeamBoardMember> _boardMembers() => [
         TeamBoardMember(
           user: me,
           display: 'José',
           sessions: [
             TeamBoardSession(
               name: 'claude@agentd',
+              group: 'backend',
               status: AgentStatus.working,
               turn: 14,
               tasks: [
@@ -382,6 +428,7 @@ class FakeTeamRepository implements TeamRepository {
           sessions: [
             TeamBoardSession(
               name: 'claude@api',
+              group: 'backend',
               status: AgentStatus.waiting,
               attention: true,
               turn: 31,
@@ -389,14 +436,104 @@ class FakeTeamRepository implements TeamRepository {
             ),
           ],
         ),
-        const TeamBoardMember(user: 'beto', display: 'Beto', sessions: [TeamBoardSession(name: 'codex@web', status: AgentStatus.idle, turn: 3)]),
-      ],
-      asks: [
-        for (final a in _asks)
-          TeamBoardAsk(ask: a.ask, from: a.from, to: a.to, state: a.state, age: _now.difference(a.createdAt ?? _now)),
-      ],
-      leases: _leases,
+        const TeamBoardMember(
+          user: 'beto',
+          display: 'Beto',
+          sessions: [TeamBoardSession(name: 'codex@web', group: 'web', status: AgentStatus.idle, turn: 3), TeamBoardSession(name: 'claude@docs', status: AgentStatus.idle, turn: 1)],
+        ),
+      ];
+
+  @override
+  Future<TeamGroups> groups(String hostId, String team) async {
+    await _check();
+    return TeamGroups(
+      team: team,
+      user: me,
+      rosterVersion: _roster.version,
+      canCreate: true,
+      groups: List.of(_groups),
+      mine: [for (final g in _groups) if (g.members.contains(me)) g.name],
+      requested: [for (final g in _groups) if (g.pending.any((p) => p.user == me)) g.name],
     );
+  }
+
+  TeamGroup _group(String name) => _groups.where((g) => g.name == name).firstOrNull ?? (throw const TeamException(TeamFailure.notFound, 'no such group'));
+
+  void _put(TeamGroup g) => _groups = [for (final x in _groups) if (x.name != g.name) x, g]..sort((a, b) => a.name.compareTo(b.name));
+
+  TeamGroup _copy(TeamGroup g, {List<String>? owners, List<String>? members, List<TeamGroupRequest>? pending}) => TeamGroup(
+    name: g.name,
+    display: g.display,
+    join: g.join,
+    fromRoster: g.fromRoster,
+    owners: owners ?? g.owners,
+    members: members ?? g.members,
+    pending: pending ?? g.pending,
+    channels: g.channels,
+  );
+
+  Future<void> _signed(String op, String hostId, String arg) async {
+    calls.add(FakeCall(op, hostId, arg: arg));
+    await _check();
+    if (signError != null) throw signError!;
+  }
+
+  @override
+  Future<TeamGroupResult> createGroup(String hostId, String team, String name, {String display = '', TeamGroupJoinMode join = TeamGroupJoinMode.open}) async {
+    await _signed('createGroup', hostId, '$name:$display:${join.name}');
+    if (_groups.any((g) => g.name == name) || _roster.channels.any((c) => c.name == name)) throw const TeamException(TeamFailure.conflict, 'name taken');
+    _put(TeamGroup(name: name, display: display, join: join, owners: const [me], members: const [me], channels: [name]));
+    _emit(hostId, 'group');
+    return TeamGroupResult.created;
+  }
+
+  @override
+  Future<TeamGroupResult> joinGroup(String hostId, String team, String group) async {
+    await _signed('joinGroup', hostId, group);
+    final g = _group(group);
+    if (g.members.contains(me) || g.pending.any((p) => p.user == me)) throw const TeamException(TeamFailure.conflict, 'already a member');
+    if (g.join == TeamGroupJoinMode.closed) throw const TeamException(TeamFailure.forbidden, 'closed group');
+    if (g.join == TeamGroupJoinMode.approval) {
+      _put(_copy(g, pending: [...g.pending, TeamGroupRequest(user: me, request: 'fake${++_seq}', at: _ts(Duration.zero))]));
+      _emit(hostId, 'group');
+      return TeamGroupResult.pending;
+    }
+    _put(_copy(g, members: [...g.members, me]));
+    _emit(hostId, 'group');
+    return TeamGroupResult.member;
+  }
+
+  @override
+  Future<TeamGroupResult> leaveGroup(String hostId, String team, String group) async {
+    await _signed('leaveGroup', hostId, group);
+    final g = _group(group);
+    if (g.pending.any((p) => p.user == me)) {
+      _put(_copy(g, pending: [for (final p in g.pending) if (p.user != me) p]));
+      _emit(hostId, 'group');
+      return TeamGroupResult.withdrawn;
+    }
+    if (!g.members.contains(me)) throw const TeamException(TeamFailure.conflict, 'not a member');
+    if (g.fromRoster) throw const TeamException(TeamFailure.conflict, 'pinned by the roster');
+    final members = [for (final m in g.members) if (m != me) m];
+    _emit(hostId, 'group');
+    if (members.isEmpty) {
+      _groups = [for (final x in _groups) if (x.name != group) x];
+      return TeamGroupResult.dissolved;
+    }
+    _put(_copy(g, members: members, owners: [for (final o in g.owners) if (o != me) o]));
+    return TeamGroupResult.left;
+  }
+
+  @override
+  Future<TeamGroupResult> decideGroupRequest(String hostId, String team, String group, TeamGroupRequest request, {required bool approve}) async {
+    await _signed('decideGroupRequest', hostId, '$group:${request.user}:${approve ? 'approve' : 'deny'}');
+    final g = _group(group);
+    if (!admin && !g.owners.contains(me)) throw const TeamException(TeamFailure.forbidden, 'not an owner');
+    if (!g.pending.any((p) => p.request == request.request)) throw const TeamException(TeamFailure.conflict, 'no open request');
+    final pending = [for (final p in g.pending) if (p.request != request.request) p];
+    _put(_copy(g, pending: pending, members: approve ? [...g.members, request.user] : null));
+    _emit(hostId, 'group');
+    return approve ? TeamGroupResult.approved : TeamGroupResult.denied;
   }
 
   @override

@@ -1,5 +1,7 @@
 // Session > Más acciones > Equipo: join an agentd session to a team
-// (design `team-channels.md` §11): channels, caps (read implied; defaults
+// (design `team-channels.md` §11, §18.7): at most one group (the user's
+// groups; "Sin grupo" = team-wide channels only), channels (team-wide plus
+// the picked group's), caps (read implied; defaults
 // post + board), delivery (mentions / digest / all) and outbound (auto /
 // review). Joining replaces the session's channels and caps; switching
 // "Unida al equipo" off leaves the whole team.
@@ -55,6 +57,7 @@ class TeamJoinSheet extends ConsumerStatefulWidget {
 class _TeamJoinSheetState extends ConsumerState<TeamJoinSheet> {
   late String _team;
   late bool _joined;
+  late String _group;
   late Set<String> _channels;
   late Set<String> _caps;
   late String _delivery;
@@ -74,6 +77,7 @@ class _TeamJoinSheetState extends ConsumerState<TeamJoinSheet> {
   void _load() {
     final c = widget.current?.team == _team ? widget.current : null;
     _joined = c != null;
+    _group = c?.group ?? '';
     _channels = {...?c?.channels};
     _caps = c == null
         ? {...teamJoinDefaultCaps}
@@ -97,6 +101,7 @@ class _TeamJoinSheetState extends ConsumerState<TeamJoinSheet> {
           TeamJoin(
             session: s.name,
             team: _team,
+            group: _group,
             channels: _channels.toList()..sort(),
             caps: [
               for (final (c, _) in teamJoinCaps)
@@ -119,10 +124,36 @@ class _TeamJoinSheetState extends ConsumerState<TeamJoinSheet> {
     }
   }
 
+  /// Picks [g] as the session's group: the previous group's channels leave
+  /// the selection.
+  void _pickGroup(String g, TeamGroups? gs) => setState(() {
+    if (g == _group) return;
+    _channels.removeAll(gs?.group(_group)?.channels ?? const <String>[]);
+    _group = g;
+  });
+
+  /// Team-wide roster channels (not a channel of any group) plus [_group]'s
+  /// channels. Without the groups (an older daemon, a failed read) every
+  /// roster channel, as before groups.
+  List<TeamChannel> _offered(List<TeamChannel> roster, TeamGroups? gs) {
+    if (gs == null) return roster;
+    final grouped = {for (final g in gs.groups) ...g.channels};
+    final byName = {for (final c in roster) c.name: c};
+    return [
+      for (final c in roster)
+        if (!grouped.contains(c.name)) c,
+      for (final n in gs.group(_group)?.channels ?? const <String>[]) byName[n] ?? TeamChannel(name: n),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final roster = ref.watch(teamRosterProvider((host: widget.session.hostId, team: _team)));
-    final channels = roster.value?.channels ?? const <TeamChannel>[];
+    final k = (host: widget.session.hostId, team: _team);
+    final roster = ref.watch(teamRosterProvider(k));
+    final gs = ref.watch(teamGroupsProvider(k)).value;
+    final channels = _offered(roster.value?.channels ?? const <TeamChannel>[], gs);
+    final groups = [...?gs?.mine];
+    if (_group.isNotEmpty && !groups.contains(_group)) groups.add(_group);
     final wasJoined = widget.current?.team == _team;
     final canSave = !_busy && (_joined ? _channels.isNotEmpty : wasJoined);
     return SafeArea(
@@ -163,6 +194,21 @@ class _TeamJoinSheetState extends ConsumerState<TeamJoinSheet> {
                 ),
               ),
               if (_joined) ...[
+                if (groups.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const SectionLabel('Grupo'),
+                  const SizedBox(height: 2),
+                  Text('Una sesión entra en un solo grupo: sus canales y el tablero del grupo.', style: AppText.caption),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      FilterPill(key: const ValueKey('team-group-none'), label: 'Sin grupo', selected: _group.isEmpty, onTap: () => _pickGroup('', gs)),
+                      for (final g in groups)
+                        FilterPill(key: ValueKey('team-group-$g'), label: gs?.group(g)?.label ?? g, selected: _group == g, onTap: () => _pickGroup(g, gs)),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 const SectionLabel('Canales'),
                 const SizedBox(height: 4),

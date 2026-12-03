@@ -26,6 +26,13 @@ abstract final class KeyLevel {
   static const software = 'software';
 }
 
+/// Policy `groups_create` values (design §18.2).
+abstract final class GroupsCreate {
+  /// Default: admins and members create groups.
+  static const members = 'members';
+  static const admins = 'admins';
+}
+
 /// Policy `ask_outbound` values.
 abstract final class AskOutbound {
   static const direct = 'direct';
@@ -149,6 +156,7 @@ class TeamMember {
     this.hosts = const [],
     this.devices = const [],
     this.areas = const [],
+    this.since = 0,
   });
 
   factory TeamMember.fromJson(Map<String, Object?> j) => TeamMember(
@@ -159,6 +167,7 @@ class TeamMember {
     hosts: [for (final h in _list(j, 'hosts')) TeamHost.fromJson(_obj(h, 'host'))],
     devices: [for (final d in _list(j, 'devices')) TeamDevice.fromJson(_obj(d, 'device'))],
     areas: _strs(j, 'areas'),
+    since: _int(j, 'since', unsigned: true),
   );
 
   final String user;
@@ -170,6 +179,11 @@ class TeamMember {
   final List<TeamHost> hosts;
   final List<TeamDevice> devices;
   final List<String> areas;
+
+  /// The roster version that (re)added the member (0 = unset): group ledger
+  /// statements of this user with a lower roster version are invalid (design
+  /// §18.2). Apps set it to N+1 on every member they add in version N+1.
+  final int since;
 
   bool get isAdmin => role == TeamRole.admin;
 
@@ -194,12 +208,20 @@ class TeamMember {
     if (hosts.isNotEmpty) 'hosts': [for (final h in hosts) h.toJson()],
     if (devices.isNotEmpty) 'devices': [for (final d in devices) d.toJson()],
     if (areas.isNotEmpty) 'areas': areas,
+    if (since != 0) 'since': since,
   };
 }
 
 /// A team channel; member lists hold users or "*".
 class TeamChannel {
-  const TeamChannel({required this.name, this.members = const [], this.post = const [], this.observers = const [], this.frozen = false});
+  const TeamChannel({
+    required this.name,
+    this.members = const [],
+    this.post = const [],
+    this.observers = const [],
+    this.frozen = false,
+    this.group = '',
+  });
 
   factory TeamChannel.fromJson(Map<String, Object?> j) => TeamChannel(
     name: _str(j, 'name'),
@@ -207,6 +229,7 @@ class TeamChannel {
     post: _strs(j, 'post'),
     observers: _strs(j, 'observers'),
     frozen: _bool(j, 'frozen'),
+    group: _str(j, 'group'),
   );
 
   final String name;
@@ -215,12 +238,63 @@ class TeamChannel {
   final List<String> observers;
   final bool frozen;
 
+  /// The group of a group channel (design §18.6): only effective members of
+  /// that group read or post, the lists above apply among them. Empty = a
+  /// team-wide channel.
+  final String group;
+
+  static bool _listHas(List<String> list, String user) => list.any((u) => u == '*' || u == user);
+
+  /// Whether [user] is a (posting-capable) member: an empty list is everyone.
+  bool isMember(String user) => members.isEmpty || _listHas(members, user);
+
+  /// Whether [user] may join the channel (member or observer).
+  bool canRead(String user) => isMember(user) || _listHas(observers, user);
+
+  /// Whether [user] may post, ignoring the role and [frozen] (see
+  /// [RosterBody.canPost]).
+  bool canPost(String user) => isMember(user) && (post.isEmpty || _listHas(post, user));
+
   Map<String, Object?> toJson() => {
     'name': name,
     if (members.isNotEmpty) 'members': members,
     if (post.isNotEmpty) 'post': post,
     if (observers.isNotEmpty) 'observers': observers,
     if (frozen) 'frozen': frozen,
+    if (group.isNotEmpty) 'group': group,
+  };
+}
+
+/// A roster-declared group (design §18.2). Owners and members are the
+/// admin-managed baseline (pinned: they cannot leave through the ledger);
+/// owners are members too.
+class TeamGroup {
+  const TeamGroup({required this.name, this.display = '', this.owners = const [], this.members = const [], this.join = ''});
+
+  factory TeamGroup.fromJson(Map<String, Object?> j) => TeamGroup(
+    name: _str(j, 'name'),
+    display: _str(j, 'display'),
+    owners: _strs(j, 'owners'),
+    members: _strs(j, 'members'),
+    join: _str(j, 'join'),
+  );
+
+  final String name;
+  final String display;
+  final List<String> owners;
+  final List<String> members;
+
+  /// open | approval | closed; empty = open.
+  final String join;
+
+  String get effectiveJoin => join.isEmpty ? GroupJoin.open : join;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    if (display.isNotEmpty) 'display': display,
+    if (owners.isNotEmpty) 'owners': owners,
+    if (members.isNotEmpty) 'members': members,
+    if (join.isNotEmpty) 'join': join,
   };
 }
 
@@ -265,7 +339,14 @@ class TeamResource {
 
 /// The team policy; empty fields take the defaults (`effective*`).
 class TeamPolicy {
-  const TeamPolicy({this.askOutbound = '', this.askTtl = '', this.approvalsRequireHw = false, this.retention = '', this.maxMsgBytes = 0});
+  const TeamPolicy({
+    this.askOutbound = '',
+    this.askTtl = '',
+    this.approvalsRequireHw = false,
+    this.retention = '',
+    this.maxMsgBytes = 0,
+    this.groupsCreate = '',
+  });
 
   factory TeamPolicy.fromJson(Map<String, Object?> j) => TeamPolicy(
     askOutbound: _str(j, 'ask_outbound'),
@@ -273,6 +354,7 @@ class TeamPolicy {
     approvalsRequireHw: _bool(j, 'approvals_require_hw'),
     retention: _str(j, 'retention'),
     maxMsgBytes: _int(j, 'max_msg_bytes'),
+    groupsCreate: _str(j, 'groups_create'),
   );
 
   final String askOutbound;
@@ -281,6 +363,10 @@ class TeamPolicy {
   final String retention;
   final int maxMsgBytes;
 
+  /// Who may create groups through the ledger: members (default) | admins.
+  final String groupsCreate;
+
+  String get effectiveGroupsCreate => groupsCreate.isEmpty ? GroupsCreate.members : groupsCreate;
   String get effectiveAskOutbound => askOutbound.isEmpty ? AskOutbound.direct : askOutbound;
   Duration get effectiveAskTtl => _positive(askTtl) ?? RosterLimits.defaultAskTtl;
   Duration get effectiveRetention => _positive(retention) ?? RosterLimits.defaultRetention;
@@ -301,6 +387,7 @@ class TeamPolicy {
     if (approvalsRequireHw) 'approvals_require_hw': approvalsRequireHw,
     if (retention.isNotEmpty) 'retention': retention,
     if (maxMsgBytes != 0) 'max_msg_bytes': maxMsgBytes,
+    if (groupsCreate.isNotEmpty) 'groups_create': groupsCreate,
   };
 }
 
@@ -313,6 +400,7 @@ class RosterBody {
     required this.members,
     this.channels = const [],
     this.resources = const [],
+    this.groups = const [],
     this.policy = const TeamPolicy(),
   });
 
@@ -323,6 +411,7 @@ class RosterBody {
     members: [for (final m in _list(j, 'members')) TeamMember.fromJson(_obj(m, 'member'))],
     channels: [for (final c in _list(j, 'channels')) TeamChannel.fromJson(_obj(c, 'channel'))],
     resources: [for (final r in _list(j, 'resources')) TeamResource.fromJson(_obj(r, 'resource'))],
+    groups: [for (final g in _list(j, 'groups')) TeamGroup.fromJson(_obj(g, 'group'))],
     policy: TeamPolicy.fromJson(_obj(j['policy'], 'policy')),
   );
 
@@ -349,8 +438,14 @@ class RosterBody {
   final List<TeamMember> members;
   final List<TeamChannel> channels;
   final List<TeamResource> resources;
+
+  /// Roster-declared groups (design §18.2).
+  final List<TeamGroup> groups;
   final TeamPolicy policy;
 
+  /// The body as a JSON map with the Go field order and omitempty rules
+  /// (groups, members' since, channels' group and policy groups_create
+  /// included when set).
   Map<String, Object?> toJson() => {
     'team': team,
     'version': version,
@@ -358,6 +453,7 @@ class RosterBody {
     'members': [for (final m in members) m.toJson()],
     if (channels.isNotEmpty) 'channels': [for (final c in channels) c.toJson()],
     if (resources.isNotEmpty) 'resources': [for (final r in resources) r.toJson()],
+    if (groups.isNotEmpty) 'groups': [for (final g in groups) g.toJson()],
     'policy': policy.toJson(),
   };
 
@@ -426,6 +522,7 @@ class RosterBody {
       for (final a in m.areas) {
         if (!validAreaPattern(a)) throw _bad('user ${m.user}: area "$a"');
       }
+      if (m.since > version) throw _bad('user ${m.user}: since ${m.since} is after version $version');
     }
     if (admins == 0) throw _bad('no admin device');
     void refs(String what, List<String> list) {
@@ -437,10 +534,29 @@ class RosterBody {
     if (channels.length > RosterLimits.maxChannels || resources.length > RosterLimits.maxResources) {
       throw _bad('too many channels or resources');
     }
+    if (groups.length > GroupLimits.maxGroups) throw _bad('${groups.length} groups (at most ${GroupLimits.maxGroups})');
+    final groupNames = <String>{};
+    for (final g in groups) {
+      if (!validTeamName(g.name)) throw _bad('group "${g.name}"');
+      if (!groupNames.add(g.name)) throw _bad('duplicate group "${g.name}"');
+      if (!validGroupDisplay(g.display)) throw _bad('group ${g.name}: display name');
+      if (g.join.isNotEmpty && !validJoinMode(g.join)) throw _bad('group ${g.name}: join "${g.join}"');
+      for (final (what, list) in [('owners', g.owners), ('members', g.members)]) {
+        final seen = <String>{};
+        for (final u in list) {
+          if (!users.contains(u)) throw _bad('group ${g.name} $what: unknown user "$u"');
+          if (!seen.add(u)) throw _bad('group ${g.name} $what: duplicate user "$u"');
+        }
+      }
+    }
     final chans = <String>{};
     for (final c in channels) {
       if (!validTeamName(c.name)) throw _bad('channel "${c.name}"');
       if (!chans.add(c.name)) throw _bad('duplicate channel "${c.name}"');
+      if (c.group.isNotEmpty && !validTeamName(c.group)) throw _bad('channel ${c.name}: group "${c.group}"');
+      if (groupNames.contains(c.name) && c.group != c.name) {
+        throw _bad("channel ${c.name} has a group's name but is not that group's channel");
+      }
       for (final l in [c.members, c.post, c.observers]) {
         refs('channel ${c.name}', l);
       }
@@ -464,6 +580,36 @@ class RosterBody {
       if (v.isNotEmpty && !_positiveDuration(v)) throw _bad('policy $k "$v"');
     }
     if (p.maxMsgBytes < 0 || p.maxMsgBytes > RosterLimits.maxPolicyMsg) throw _bad('policy max_msg_bytes ${p.maxMsgBytes}');
+    if (!['', GroupsCreate.members, GroupsCreate.admins].contains(p.groupsCreate)) {
+      throw _bad('policy groups_create "${p.groupsCreate}"');
+    }
+  }
+
+  /// The roster channel with that name.
+  TeamChannel? channelByName(String name) {
+    for (final c in channels) {
+      if (c.name == name) return c;
+    }
+    return null;
+  }
+
+  /// The roster-declared group with that name.
+  TeamGroup? groupByName(String name) {
+    for (final g in groups) {
+      if (g.name == name) return g;
+    }
+    return null;
+  }
+
+  /// Whether [user] may post to the roster channel [channel] now (Go
+  /// `RosterBody.CanPost`): the channel exists and is not frozen, the member
+  /// may act and the channel's lists allow it. Group channels need
+  /// [GroupState.canPost] as well.
+  bool canPost(String user, String channel) {
+    final m = memberByUser(user);
+    if (m == null || !m.canAct) return false;
+    final c = channelByName(channel);
+    return c != null && !c.frozen && c.canPost(user);
   }
 
   /// The member with that user name.

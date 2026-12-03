@@ -107,16 +107,18 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
   }
 
   /// A tapped push: a question opens the Panel (its card is there), a team
-  /// reason Equipo > Pendientes, any other reason the session's chat. The host may still be connecting
+  /// reason Equipo > Pendientes (a group join request Equipo > Grupos), any other reason the session's chat. The host may still be connecting
   /// (cold start): wait a little for the session to show up.
   Future<void> _openPush(PushOpen p) async {
-    // A team ask to review or to confirm: Equipo > Pendientes of that team.
+    // A team ask to review or to confirm: Equipo > Pendientes of that team;
+    // a request to join a group this user approves: Equipo > Grupos.
     final team = p.team;
     if (p.isTeam && team != null) {
       final nav = _navigator.currentState;
       if (nav == null) return;
       nav.popUntil((r) => r.isFirst);
-      nav.push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: p.hostId, team: team, initialTab: TeamTab.pendientes)));
+      final tab = p.reason == 'team_group_request' ? TeamTab.grupos : TeamTab.pendientes;
+      nav.push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: p.hostId, team: team, initialTab: tab)));
       return;
     }
     if (p.reason == 'question') {

@@ -32,7 +32,9 @@ class AgentdTeamRepository implements TeamRepository {
       throw TeamException(switch (e.code) {
         AgentdErrorCode.forbidden => TeamFailure.forbidden,
         AgentdErrorCode.notFound => TeamFailure.notFound,
-        AgentdErrorCode.invalid || AgentdErrorCode.exists || AgentdErrorCode.conflict => TeamFailure.invalid,
+        AgentdErrorCode.invalid => TeamFailure.invalid,
+        AgentdErrorCode.exists || AgentdErrorCode.conflict => TeamFailure.conflict,
+        AgentdErrorCode.busy => TeamFailure.busy,
         _ => TeamFailure.unavailable,
       }, e.message);
     } on tm.DeviceKeyException catch (e) {
@@ -244,6 +246,9 @@ class AgentdTeamRepository implements TeamRepository {
           ],
           'devices': <Object?>[],
           'areas': a.areas,
+          // The version that (re)added them: group statements they signed
+          // before an earlier removal cannot be replayed (design §18.2).
+          'since': version,
         });
       }
       for (final d in devices) {
@@ -348,14 +353,18 @@ class AgentdTeamRepository implements TeamRepository {
       } on AgentdError {
         now = null;
       }
+      // `group` only when a group is involved: daemons without groups reject
+      // unknown fields. A new group replaces the old one (and its channels).
+      final group = join.group.isNotEmpty || (now?.group ?? '').isNotEmpty ? join.group : null;
+      final res = await c.teamJoin(name: join.session, team: join.team, group: group, channels: join.channels, caps: join.caps, delivery: join.delivery, outbound: join.outbound);
+      // team_join adds channels: drop the ones no longer wanted.
       final drop = [
-        for (final ch in now?.channels ?? const <String>[])
+        for (final ch in res.channels)
           if (!join.channels.contains(ch)) ch,
       ];
-      final res = await c.teamJoin(name: join.session, team: join.team, channels: join.channels, caps: join.caps, delivery: join.delivery, outbound: join.outbound);
       if (drop.isEmpty) return res;
       await c.teamLeave(name: join.session, team: join.team, channels: drop);
-      return AgentdTeamJoin(name: res.name, team: res.team, channels: [for (final ch in res.channels) if (!drop.contains(ch)) ch], caps: res.caps, delivery: res.delivery, outbound: res.outbound);
+      return AgentdTeamJoin(name: res.name, team: res.team, group: res.group, channels: [for (final ch in res.channels) if (!drop.contains(ch)) ch], caps: res.caps, delivery: res.delivery, outbound: res.outbound);
     });
     return r.toContract();
   }
@@ -365,7 +374,80 @@ class AgentdTeamRepository implements TeamRepository {
       _run(hostId, (c) => c.teamLeave(name: session, team: team, channels: channels));
 
   @override
-  Future<TeamBoard> board(String hostId, String team) async => teamBoardFromJson(team, await _run(hostId, (c) => c.teamBoard(team)));
+  Future<TeamBoard> board(String hostId, String team, {TeamBoardScope scope = TeamBoardScope.groups, String group = ''}) async => teamBoardFromJson(
+    team,
+    await _run(hostId, (c) => c.teamBoard(team, scope: scope == TeamBoardScope.team ? 'team' : null, group: group.isEmpty ? null : group)),
+  );
+
+  @override
+  Future<TeamGroups> groups(String hostId, String team) async => (await _run(hostId, (c) => c.teamGroups(team))).groups;
+
+  /// Reads `team_groups`, builds the next statement of this host's user's
+  /// chain with [build], signs it with the device key and sends it. A
+  /// `conflict` because the chain moved (another statement of this user
+  /// landed first) is retried once with a fresh read and a new signature;
+  /// the old statement is never resent (design §18.10).
+  Future<TeamGroupResult> _groupStatement(String hostId, String team, tm.GroupStatement Function(TeamGroups g, int seq, String prev, String at) build) async {
+    await _ensureKey();
+    return _run(hostId, (c) async {
+      for (var attempt = 0; ; attempt++) {
+        final r = await c.teamGroups(team);
+        if (r.groups.user.isEmpty) throw const TeamException(TeamFailure.notFound, 'not linked to that team');
+        final st = build(r.groups, r.nextSeq, r.nextPrev, _nowTeam());
+        final signed = await tm.signStatement(_key, st);
+        try {
+          return await c.teamGroupStatement(team, statement: signed.toJson());
+        } on AgentdError catch (e) {
+          if (attempt > 0 || e.code != AgentdErrorCode.conflict) rethrow;
+          final again = await c.teamGroups(team);
+          if (again.nextSeq == r.nextSeq && again.nextPrev == r.nextPrev) rethrow;
+        }
+      }
+    });
+  }
+
+  static const _wireJoin = {TeamGroupJoinMode.open: tm.GroupJoin.open, TeamGroupJoinMode.approval: tm.GroupJoin.approval, TeamGroupJoinMode.closed: tm.GroupJoin.closed};
+
+  @override
+  Future<TeamGroupResult> createGroup(String hostId, String team, String name, {String display = '', TeamGroupJoinMode join = TeamGroupJoinMode.open}) => _groupStatement(
+    hostId,
+    team,
+    (g, seq, prev, at) => tm.GroupStatement.create(team: team, user: g.user, seq: seq, prev: prev, roster: g.rosterVersion, group: name, display: display, join: _wireJoin[join]!, at: at),
+  );
+
+  @override
+  Future<TeamGroupResult> joinGroup(String hostId, String team, String group) => _groupStatement(
+    hostId,
+    team,
+    (g, seq, prev, at) => tm.GroupStatement.join(team: team, user: g.user, seq: seq, prev: prev, roster: g.rosterVersion, group: group, at: at),
+  );
+
+  @override
+  Future<TeamGroupResult> leaveGroup(String hostId, String team, String group) => _groupStatement(
+    hostId,
+    team,
+    (g, seq, prev, at) => tm.GroupStatement.leave(team: team, user: g.user, seq: seq, prev: prev, roster: g.rosterVersion, group: group, at: at),
+  );
+
+  @override
+  Future<TeamGroupResult> decideGroupRequest(String hostId, String team, String group, TeamGroupRequest request, {required bool approve}) => _groupStatement(hostId, team, (g, seq, prev, at) {
+    // Approve only what is still open as shown: the request hash comes from
+    // the current read, not from a stale screen.
+    final open = g.group(group)?.pending.where((p) => p.user == request.user && p.request == request.request).firstOrNull;
+    if (open == null) throw const TeamException(TeamFailure.conflict, 'that request is no longer open');
+    return tm.GroupStatement.approve(
+      team: team,
+      user: g.user,
+      seq: seq,
+      prev: prev,
+      roster: g.rosterVersion,
+      group: group,
+      member: request.user,
+      request: request.request,
+      decision: approve ? tm.GroupDecision.approve : tm.GroupDecision.deny,
+      at: at,
+    );
+  });
 
   @override
   Future<List<TeamOutboxItem>> outbox(String hostId, {String? team}) => _run(hostId, (c) => c.teamOutbox(team: team));

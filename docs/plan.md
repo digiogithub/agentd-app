@@ -540,3 +540,28 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   eta_passed, `requested_by` / `answer` / `eta`), `team_notice` and message origin/channel in the
   inbox, editing roster resources and channels from the app, a pause/resume button, iOS build and
   on-device key checks (StrongBox / TEE / Secure Enclave).
+
+## Team groups (AGED-US-0075, design §18)
+
+- Core (`lib/src/team/`): roster `groups[]`, `channels[].group`, `members[].since`,
+  `policy.groups_create` (all omitempty: pre-groups bodies stay byte-identical); `GroupStatement`
+  (`group_create` / `group_join` / `group_leave` / `group_approve`, canonical bytes of §18.3, flat
+  wire object); `GroupState` (`group_state.dart`): the fold of roster head + ledger (integrity pass
+  with chain truncation, effects pass, implicit group channels, approvers), `check` with the
+  daemon's refusal codes and incremental `append`. Reproduces every group vector of agentd
+  (`statements[]` group entries, the tampered join, `group_ledger`: states, expected groups and
+  self, both incrementally and in one fold, and the seven refusals).
+- Wire: `team_groups` (with `self.next_seq` / `next_prev`), `team_group_statement`,
+  `team_group_ledger`; `team_join` / `SessionInfo.team` / `team_roster` carry `group`;
+  `team_board` takes `scope` (`groups` | `team`) and `group` and its rows carry `group`; event
+  `team.group`; push `team_group_request` (ids only).
+- Repository: each group action reads `team_groups`, builds the next statement of this user's
+  chain (`seq`, `prev`, `roster` from that read, `at` now), signs it with the device key and sends
+  it. On `conflict` because the chain moved (another device of the user signed first) it reads again
+  and signs a new statement once; it never resends the old one. An approval is signed only for a
+  request still open in the fresh read. `admit` sets `since = N+1` on the members it adds. `join`
+  sends `group` only when a group is involved (daemons without groups reject unknown args).
+- The app trusts its own daemon's fold for display (the daemon verifies the ledger; the app does
+  not fetch and refold it). `GroupState` is used in tests as a reference daemon.
+- New `TeamFailure.conflict` (`conflict` / `exists`, read again) and `busy` (30 statements per user
+  and hour).

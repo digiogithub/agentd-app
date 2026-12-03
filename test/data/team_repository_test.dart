@@ -388,4 +388,94 @@ void main() {
     expect((e.hostId, e.kind, e.team, e.ask), ('h', 'ask', 'acme', 'a17'));
     expect(d.lastArgs('subscribe')['kinds'], teamEventKinds);
   });
+
+  group('groups (a daemon folding with the Dart GroupState)', () {
+    late tm.GroupState gs;
+    late AgentdTeamRepository betoRepo;
+    var daemonUser = 'jose';
+    tm.SignedStatement<tm.GroupStatement>? interloper;
+
+    setUp(() {
+      final b = body()
+        ..['groups'] = [
+          {
+            'name': 'core',
+            'members': ['jose'],
+            'join': 'closed',
+          },
+        ];
+      gs = tm.GroupState.fold(tm.RosterBody.parse(Uint8List.fromList(utf8.encode(jsonEncode(b)))));
+      daemonUser = 'jose';
+      interloper = null;
+      d.on('team_groups', (c) => c.ok(gs.result(daemonUser).toJson()));
+      d.on('team_group_statement', (c) {
+        final signed = tm.signedGroupStatementFromJson((c.args['statement'] as Map).cast<String, Object?>());
+        final first = interloper;
+        if (first != null) {
+          // Another statement of this user (another device) lands first.
+          interloper = null;
+          gs.append(tm.LedgerEntry(gs.lseq + 1, first), now: now);
+          return c.fail('stale seq', code: 'conflict');
+        }
+        try {
+          final state = gs.append(tm.LedgerEntry(gs.lseq + 1, signed), now: now);
+          return c.ok({'team': 'acme', 'lseq': gs.lseq, 'type': signed.statement.type, 'group': signed.statement.group, 'user': signed.statement.user, 'state': state});
+        } on tm.GroupException catch (e) {
+          return c.fail(e.message, code: e.code);
+        }
+      });
+      betoRepo = AgentdTeamRepository(clients: clients, key: beto, now: () => now);
+    });
+
+    test('create, join, request, approve, leave and dissolve, every statement signed and chained', () async {
+      expect(await repo.createGroup('h', 'acme', 'web', display: 'Web'), TeamGroupResult.created);
+      expect(await repo.createGroup('h', 'acme', 'ops', join: TeamGroupJoinMode.approval), TeamGroupResult.created);
+      final sent = d.lastArgs('team_group_statement')['statement'] as Map;
+      expect((sent['user'], sent['seq'], sent['roster'], sent['join'], sent['kid']), ('jose', 2, 1, 'approval', meInfo.kid));
+
+      daemonUser = 'beto';
+      expect(await betoRepo.joinGroup('h', 'acme', 'web'), TeamGroupResult.member);
+      expect(await betoRepo.joinGroup('h', 'acme', 'ops'), TeamGroupResult.pending);
+      final g = await betoRepo.groups('h', 'acme');
+      expect(g.user, 'beto');
+      expect(g.mine, ['web']);
+      expect(g.requested, ['ops']);
+
+      daemonUser = 'jose';
+      final ops = (await repo.groups('h', 'acme')).group('ops')!;
+      expect(ops.pending.single.user, 'beto');
+      expect(await repo.decideGroupRequest('h', 'acme', 'ops', ops.pending.single, approve: true), TeamGroupResult.approved);
+      expect(gs.isMember('beto', 'ops'), isTrue);
+
+      daemonUser = 'beto';
+      expect(await betoRepo.leaveGroup('h', 'acme', 'ops'), TeamGroupResult.left);
+      daemonUser = 'jose';
+      expect(await repo.leaveGroup('h', 'acme', 'ops'), TeamGroupResult.dissolved);
+      expect(gs.group('ops'), isNull);
+      expect(gs.problems, isEmpty);
+    });
+
+    test('refusals keep their codes: pinned leave, taken name, closed group', () async {
+      await expectLater(repo.leaveGroup('h', 'acme', 'core'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.conflict)));
+      await expectLater(repo.createGroup('h', 'acme', 'backend'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.conflict)));
+      daemonUser = 'beto';
+      await expectLater(betoRepo.joinGroup('h', 'acme', 'core'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)));
+    });
+
+    test('a stale chain is read again and signed anew, once', () async {
+      interloper = await tm.signStatement(me, tm.GroupStatement.create(team: 'acme', user: 'jose', seq: 1, prev: '-', roster: 1, group: 'other', at: '2026-12-02T10:29:00Z'));
+      expect(await repo.createGroup('h', 'acme', 'web'), TeamGroupResult.created);
+      final sent = tm.signedGroupStatementFromJson((d.lastArgs('team_group_statement')['statement'] as Map).cast<String, Object?>());
+      expect(sent.statement.seq, 2, reason: 'after the statement that landed first');
+      expect(gs.group('web')!.owners, ['jose']);
+    });
+
+    test('a request no longer open is not signed', () async {
+      await expectLater(
+        repo.decideGroupRequest('h', 'acme', 'core', const TeamGroupRequest(user: 'beto', request: 'gone'), approve: true),
+        throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.conflict)),
+      );
+      expect(d.requests.where((r) => r['op'] == 'team_group_statement'), isEmpty);
+    });
+  });
 }

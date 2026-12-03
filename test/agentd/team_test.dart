@@ -316,4 +316,137 @@ void main() {
   test('a daemon without team channels answers invalid', () async {
     expect(c.teamStatus(), throwsA(isA<AgentdError>().having((e) => e.code, 'code', AgentdErrorCode.invalid)));
   });
+
+  test('team_groups: groups, self and the chain position', () async {
+    d.answer('team_groups', {
+      'team': 'acme',
+      'roster_version': 3,
+      'lseq': 8,
+      'groups_create': 'members',
+      'can_create': true,
+      'groups': [
+        {
+          'name': 'web',
+          'display': 'Web',
+          'join': 'open',
+          'source': 'ledger',
+          'owners': ['beto'],
+          'members': ['beto', 'cris'],
+          'pending': <Object?>[],
+          'channels': ['web'],
+        },
+        {
+          'name': 'ops',
+          'join': 'approval',
+          'source': 'roster',
+          'owners': ['cris'],
+          'members': ['cris'],
+          'pending': [
+            {'user': 'dora', 'request': 'r' * 64, 'at': '2026-12-03T10:06:00Z', 'lseq': 6},
+          ],
+          'channels': ['ops'],
+        },
+      ],
+      'self': {'user': 'cris', 'groups': ['ops', 'web'], 'pending': <Object?>[], 'next_seq': 3, 'next_prev': 'p' * 64},
+    });
+    final r = await c.teamGroups('acme');
+    expect(d.lastArgs('team_groups'), {'team': 'acme'});
+    final g = r.groups;
+    expect((g.team, g.user, g.rosterVersion, g.canCreate, g.adminsOnlyCreate), ('acme', 'cris', 3, true, false));
+    expect([for (final x in g.groups) x.name], ['ops', 'web'], reason: 'sorted by name');
+    final ops = g.group('ops')!;
+    expect((ops.join, ops.fromRoster, ops.label), (TeamGroupJoinMode.approval, true, 'ops'));
+    expect((ops.pending.single.user, ops.pending.single.request, ops.pending.single.lseq), ('dora', 'r' * 64, 6));
+    expect(g.group('web')!.members, ['beto', 'cris']);
+    expect(g.mine, ['ops', 'web']);
+    expect((r.nextSeq, r.nextPrev), (3, 'p' * 64));
+    expect(g.canApprove(ops, isAdmin: false), isTrue);
+    expect(g.canApprove(g.group('web')!, isAdmin: false), isFalse);
+    expect(g.canApprove(g.group('web')!, isAdmin: true), isTrue);
+  });
+
+  test('team_groups: a first statement has prev "-"', () async {
+    d.answer('team_groups', {
+      'team': 'acme',
+      'roster_version': 1,
+      'groups': <Object?>[],
+      'self': {'user': 'ana', 'groups': <Object?>[], 'pending': <Object?>[], 'next_seq': 1, 'next_prev': '-'},
+    });
+    final r = await c.teamGroups('acme');
+    expect((r.nextSeq, r.nextPrev), (1, '-'));
+    expect(r.groups.groups, isEmpty);
+  });
+
+  test('team_group_statement sends the flat statement and maps the state', () async {
+    d.answer('team_group_statement', {'team': 'acme', 'lseq': 9, 'type': 'group_join', 'group': 'ops', 'user': 'beto', 'state': 'pending'});
+    final st = {'type': 'group_join', 'team': 'acme', 'user': 'beto', 'seq': 2, 'prev': 'p' * 64, 'roster': 3, 'group': 'ops', 'at': '2026-12-03T10:03:00Z', 'kid': 'kb', 'sig': 'S'};
+    expect(await c.teamGroupStatement('acme', statement: st), TeamGroupResult.pending);
+    expect(d.lastArgs('team_group_statement'), {'team': 'acme', 'statement': st});
+    for (final s in ['created', 'member', 'pending', 'left', 'withdrawn', 'dissolved', 'approved', 'denied']) {
+      expect(teamGroupResult(s).name, s);
+    }
+    expect(teamGroupResult('new'), TeamGroupResult.unknown);
+  });
+
+  test('team_group_ledger pages', () async {
+    d.answer('team_group_ledger', {
+      'team': 'acme',
+      'entries': [
+        {'lseq': 5, 'type': 'group_leave'},
+      ],
+      'head': 9,
+      'more': true,
+    });
+    final r = await c.teamGroupLedger('acme', afterLseq: 4);
+    expect(d.lastArgs('team_group_ledger'), {'team': 'acme', 'after_lseq': 4});
+    expect((r.entries.single['lseq'], r.head, r.more), (5, 9, true));
+    await c.teamGroupLedger('acme');
+    expect(d.lastArgs('team_group_ledger'), {'team': 'acme'});
+  });
+
+  test('team_join sends group only when given; results and SessionInfo carry it', () async {
+    d.on('team_join', (x) => x.ok({'name': 's', 'team': 'acme', 'group': x.args['group'] ?? '', 'channels': x.args['channels'], 'caps': x.args['caps']}));
+    final j = await c.teamJoin(name: 's', team: 'acme', group: 'ops', channels: ['ops'], caps: ['post']);
+    expect(d.lastArgs('team_join')['group'], 'ops');
+    expect(j.toContract().group, 'ops');
+    await c.teamJoin(name: 's', team: 'acme', channels: ['general'], caps: ['post']);
+    expect(d.lastArgs('team_join').containsKey('group'), isFalse);
+    final info = AgentdSessionInfo.fromJson({
+      'name': 'claude@api',
+      'team': {'team': 'acme', 'group': 'web', 'channels': ['web'], 'caps': ['post']},
+    });
+    expect(toAgentSession(info, hostId: 'h').team!.group, 'web');
+  });
+
+  test('team_board: scope, group filter and row groups', () async {
+    d.answer('team_board', {
+      'team': 'acme',
+      'scope': 'team',
+      'groups': ['ops', 'web'],
+      'members': [
+        {
+          'user': 'cris',
+          'sessions': [
+            {'name': 'claude@x', 'status': 'working', 'group': 'web'},
+          ],
+        },
+      ],
+      'asks': <Object?>[],
+      'leases': <Object?>[],
+      'digest': 'd',
+    });
+    final b = teamBoardFromJson('acme', await c.teamBoard('acme', scope: 'team', group: 'web'));
+    expect(d.lastArgs('team_board'), {'team': 'acme', 'scope': 'team', 'group': 'web'});
+    expect((b.scope, b.members.single.sessions.single.group), (TeamBoardScope.team, 'web'));
+    expect(b.groups, ['ops', 'web']);
+    final plain = teamBoardFromJson('acme', {'members': <Object?>[]});
+    expect((plain.scope, plain.group), (TeamBoardScope.groups, ''));
+    expect(plain.groups, isEmpty);
+  });
+
+  test('push team_group_request carries ids only', () {
+    final o = PushOpen.fromData({'v': '1', 'host_ref': 'h1', 'reason': 'team_group_request', 'team': 'acme', 'group': 'ops', 'user': 'beto'})!;
+    expect((o.isTeam, o.team, o.group, o.user, o.session, o.ask), (true, 'acme', 'ops', 'beto', '', null));
+    expect(PushOpen.fromData({'v': '1', 'host_ref': 'h1', 'reason': 'team_group_request'}), isNull, reason: 'a team push needs the team');
+  });
 }

@@ -69,3 +69,43 @@ class RosterException extends TeamException {
   @override
   String toString() => 'RosterException(${kind.name}): $message';
 }
+
+/// Group error kinds (design §18.12), one per Go group sentinel.
+enum GroupErrorKind {
+  /// Go `ErrBadStatement` / `ErrGroupLimit`: malformed statement, `at` outside
+  /// the window, a group limit (code `invalid`).
+  invalid,
+
+  /// Go `ErrLedgerStale`: seq/prev are not the signer's chain head; re-read
+  /// and sign again (code `conflict`).
+  stale,
+
+  /// Go `ErrGroupConflict`: no effect in the current state (code `conflict`).
+  conflict,
+
+  /// Go `ErrGroupNotFound` (code `not_found`).
+  notFound,
+
+  /// Go `ErrGroupDenied`, `ErrLedgerChain`, a key of another user or a bad
+  /// signature (code `forbidden`).
+  forbidden,
+}
+
+/// A group statement refused by [GroupState.check] or a ledger entry that
+/// breaks its chain.
+class GroupException extends TeamException {
+  const GroupException(this.kind, super.message);
+
+  final GroupErrorKind kind;
+
+  /// The daemon/hub error code: invalid | conflict | not_found | forbidden.
+  String get code => switch (kind) {
+    GroupErrorKind.invalid => 'invalid',
+    GroupErrorKind.stale || GroupErrorKind.conflict => 'conflict',
+    GroupErrorKind.notFound => 'not_found',
+    GroupErrorKind.forbidden => 'forbidden',
+  };
+
+  @override
+  String toString() => 'GroupException(${kind.name}): $message';
+}

@@ -16,6 +16,7 @@ Statement _parse(String type, Map<String, Object?> j) => switch (type) {
   StatementType.confirm => ConfirmStatement.fromJson(j),
   StatementType.forceRelease => ForceReleaseStatement.fromJson(j),
   StatementType.roster => RosterStatement.fromJson(j),
+  GroupStatementType.create || GroupStatementType.join || GroupStatementType.leave || GroupStatementType.approve => GroupStatement.fromJson(j),
   _ => throw StateError('unknown type $type'),
 };
 
@@ -36,8 +37,18 @@ void main() {
 
   test('the fixture has every section', () {
     expect(vf['time_layout'], teamTimeLayout);
-    expect(keys, hasLength(2));
-    expect(statements.map((s) => s['type']).toSet(), {'ask', 'review', 'confirm', 'force_release'});
+    expect(keys, hasLength(5));
+    expect(statements.map((s) => s['type']).toSet(), {
+      'ask',
+      'review',
+      'confirm',
+      'force_release',
+      'group_create',
+      'group_join',
+      'group_leave',
+      'group_approve',
+    });
+    expect(vf['group_ledger'], isA<Map<String, Object?>>());
     expect(invalid, isNotEmpty);
     expect(versions, hasLength(2));
     expect(rejected, isNotEmpty);
@@ -154,6 +165,72 @@ void main() {
           throwsA(isA<RosterException>().having((e) => e.kind, 'kind', RosterErrorKind.notAdmin)),
         );
         expect(c.head, same(head));
+      }
+    });
+  });
+
+  group('group ledger', () {
+    final gl = vf['group_ledger'] as Map<String, Object?>;
+    final body = RosterBody.parse(utf8.encode(gl['roster_body'] as String));
+    final entries = [for (final v in (gl['entries'] as List).cast<Map<String, Object?>>()) LedgerEntry.fromJson((v['entry'] as Map).cast<String, Object?>())];
+    final expectedGroups = jsonEncode(gl['expected_groups']);
+    final expectedSelf = (gl['expected_self'] as Map).cast<String, Object?>();
+
+    void expectState(GroupState s, String name) {
+      expect(s.problems, isEmpty, reason: name);
+      expect(jsonEncode([for (final g in s.groups()) g.toJson()]), expectedGroups, reason: name);
+      // The parsed form round trips too.
+      expect(jsonEncode([for (final g in (gl['expected_groups'] as List)) GroupInfo.fromJson((g as Map).cast<String, Object?>()).toJson()]), expectedGroups);
+      for (final MapEntry(:key, :value) in expectedSelf.entries) {
+        expect(jsonEncode(s.selfOf(key).toJson()), jsonEncode(value), reason: '$name self $key');
+        expect(jsonEncode(GroupsSelf.fromJson((value as Map).cast<String, Object?>()).toJson()), jsonEncode(value));
+      }
+    }
+
+    test('the roster body parses and round trips byte-identically', () {
+      expect(body.team, gl['team']);
+      expect(body.version, gl['roster_version']);
+      expect(jsonEncode(body.toJson()), gl['roster_body']);
+    });
+
+    test('entries round trip on the wire', () {
+      for (final v in (gl['entries'] as List).cast<Map<String, Object?>>()) {
+        expect(jsonEncode(LedgerEntry.fromJson((v['entry'] as Map).cast<String, Object?>()).toJson()), jsonEncode(v['entry']));
+      }
+    });
+
+    test('incremental append produces each state, then expected groups and self', () {
+      final s = GroupState.fold(body);
+      final vs = (gl['entries'] as List).cast<Map<String, Object?>>();
+      for (var i = 0; i < entries.length; i++) {
+        expect(s.append(entries[i]), vs[i]['state'], reason: vs[i]['name'] as String);
+      }
+      expect(s.lseq, entries.last.lseq);
+      expectState(s, 'incremental');
+    });
+
+    test('one fold equals the expected state', () {
+      final s = GroupState.fold(body, entries);
+      expect(s.lseq, entries.last.lseq);
+      expectState(s, 'fold');
+    });
+
+    test('every refused statement is refused with its code', () {
+      final incremental = GroupState.fold(body);
+      for (final e in entries) {
+        incremental.append(e);
+      }
+      for (final s in [GroupState.fold(body, entries), incremental]) {
+        for (final v in (gl['refused'] as List).cast<Map<String, Object?>>()) {
+          final st = signedGroupStatementFromJson((v['statement'] as Map).cast<String, Object?>());
+          // The signature itself is valid: the refusal is about the state.
+          st.verify(body.resolver());
+          expect(
+            () => s.check(st),
+            throwsA(isA<GroupException>().having((e) => e.code, 'code', v['code'])),
+            reason: v['name'] as String,
+          );
+        }
       }
     });
   });

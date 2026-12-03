@@ -1,5 +1,5 @@
-// Session > Más acciones > Equipo: join a session to a team (channels,
-// caps, delivery, outbound), change it and leave.
+// Session > Más acciones > Equipo: join a session to a team (group,
+// channels, caps, delivery, outbound), change it and leave.
 
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/sample_data.dart';
@@ -60,20 +60,21 @@ void main() {
     await settle(tester);
     await _openSheet(tester);
     expect(find.text('Unida al equipo acme'), findsOneWidget);
-    expect(find.byKey(const ValueKey('team-channel-backend')), findsNothing, reason: 'not joined: the form is hidden');
+    expect(find.byKey(const ValueKey('team-channel-releases')), findsNothing, reason: 'not joined: the form is hidden');
 
     await _tap(tester, _switch);
-    expect(find.byKey(const ValueKey('team-channel-backend')), findsOneWidget);
+    // No group: team-wide channels only (backend is the backend group's).
     expect(find.byKey(const ValueKey('team-channel-releases')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-channel-backend')), findsNothing);
     // No channel yet: cannot join.
     await _tap(tester, find.byKey(const ValueKey('team-join-save')));
     expect(f.team.calls.where((c) => c.method == 'join'), isEmpty);
 
-    await _tap(tester, find.byKey(const ValueKey('team-channel-backend')));
+    await _tap(tester, find.byKey(const ValueKey('team-channel-releases')));
     await _tap(tester, find.byKey(const ValueKey('team-join-save')));
-    expect([for (final c in f.team.calls) if (c.method == 'join') c.arg], ['claude@webapp:backend:post,board:mentions:auto']);
+    expect([for (final c in f.team.calls) if (c.method == 'join') c.arg], ['claude@webapp:releases:post,board:mentions:auto']);
     expect(find.text('Sesión unida a acme'), findsOneWidget);
-    expect(f.team.joinOf('estudio', 'claude@webapp')?.channels, ['backend']);
+    expect(f.team.joinOf('estudio', 'claude@webapp')?.channels, ['releases']);
 
     // Reopened: the saved membership; widen caps, all messages, review.
     await _openSheet(tester);
@@ -82,7 +83,7 @@ void main() {
     await _tap(tester, find.descendant(of: find.byKey(const ValueKey('team-delivery')), matching: find.text('Todo')));
     await _tap(tester, find.descendant(of: find.byKey(const ValueKey('team-outbound')), matching: find.text('Tras tu revisión')));
     await _tap(tester, find.byKey(const ValueKey('team-join-save')));
-    expect(f.team.calls.where((c) => c.method == 'join').last.arg, 'claude@webapp:backend:post,ask,board:all:review');
+    expect(f.team.calls.where((c) => c.method == 'join').last.arg, 'claude@webapp:releases:post,ask,board:all:review');
 
     // Leave the team.
     await _openSheet(tester);
@@ -99,7 +100,8 @@ void main() {
     await _tap(tester, find.text('abrir'));
     bool checked(String key) => isSemantics(isChecked: true).matches(tester.getSemantics(find.byKey(ValueKey(key))), {});
     expect(checked('team-channel-releases'), isTrue);
-    expect(checked('team-channel-backend'), isFalse);
+    expect(find.byKey(const ValueKey('team-channel-backend')), findsNothing);
+    expect(isSemantics(isSelected: true).matches(tester.getSemantics(find.byKey(const ValueKey('team-group-none'))), {}), isTrue);
     expect(checked('team-cap-resources'), isTrue);
     expect(checked('team-cap-board'), isFalse);
     expect(find.text('Un resumen periódico, solo cuando hay algo.'), findsOneWidget);
@@ -111,10 +113,56 @@ void main() {
     await _tap(tester, find.text('abrir'));
     f.team.error = const TeamException(TeamFailure.forbidden);
     await _tap(tester, _switch);
-    await _tap(tester, find.byKey(const ValueKey('team-channel-backend')));
+    await _tap(tester, find.byKey(const ValueKey('team-channel-releases')));
     await _tap(tester, find.byKey(const ValueKey('team-join-save')));
     expect(find.text('Este dispositivo no tiene permiso para hacer eso en el equipo'), findsOneWidget);
     expect(find.byKey(const ValueKey('team-join-save')), findsOneWidget);
+  });
+
+  testWidgets('a group: its channels join the list, switching drops them, the join carries it', (tester) async {
+    final f = await pumpUi(tester, _Opener(session: _session('claude@webapp')), height: 1400);
+    await _tap(tester, find.text('abrir'));
+    await _tap(tester, _switch);
+    // My groups only (jose: backend, ops), plus "Sin grupo" picked.
+    expect(find.byKey(const ValueKey('team-group-none')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-group-backend')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-group-ops')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-group-web')), findsNothing);
+
+    await _tap(tester, find.byKey(const ValueKey('team-group-backend')));
+    expect(find.byKey(const ValueKey('team-channel-backend')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-channel-backend-ci')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-channel-ops')), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('team-channel-backend')));
+    await _tap(tester, find.byKey(const ValueKey('team-channel-backend-ci')));
+    await _tap(tester, find.byKey(const ValueKey('team-channel-releases')));
+
+    // Another group: backend's channels leave the list and the selection.
+    await _tap(tester, find.byKey(const ValueKey('team-group-ops')));
+    expect(find.byKey(const ValueKey('team-channel-backend')), findsNothing);
+    expect(find.byKey(const ValueKey('team-channel-ops')), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('team-channel-ops')));
+    await _tap(tester, find.byKey(const ValueKey('team-join-save')));
+    expect([for (final c in f.team.calls) if (c.method == 'join') c.arg], ['claude@webapp:ops,releases:post,board:mentions:auto:ops']);
+    expect(f.team.joinOf('estudio', 'claude@webapp')?.group, 'ops');
+  });
+
+  testWidgets('reopened with a group: that group picked and its channels shown', (tester) async {
+    const current = TeamJoin(session: 'claude@webapp', team: 'acme', group: 'backend', channels: ['backend-ci'], caps: ['read', 'post']);
+    final f = await pumpUi(tester, _Opener(session: _session('claude@webapp'), current: current), height: 1400);
+    await _tap(tester, find.text('abrir'));
+    bool checked(String key) => isSemantics(isChecked: true).matches(tester.getSemantics(find.byKey(ValueKey(key))), {});
+    expect(isSemantics(isSelected: true).matches(tester.getSemantics(find.byKey(const ValueKey('team-group-backend'))), {}), isTrue);
+    expect(checked('team-channel-backend-ci'), isTrue);
+    expect(checked('team-channel-backend'), isFalse);
+    // Back to no group: the group channels go, nothing is left: cannot save.
+    await _tap(tester, find.byKey(const ValueKey('team-group-none')));
+    expect(find.byKey(const ValueKey('team-channel-backend-ci')), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('team-join-save')));
+    expect(f.team.calls.where((c) => c.method == 'join'), isEmpty);
+    await _tap(tester, find.byKey(const ValueKey('team-channel-releases')));
+    await _tap(tester, find.byKey(const ValueKey('team-join-save')));
+    expect([for (final c in f.team.calls) if (c.method == 'join') c.arg], ['claude@webapp:releases:post:mentions:auto']);
   });
 
   testWidgets('no Equipo action on a host without a team', (tester) async {

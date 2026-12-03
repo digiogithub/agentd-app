@@ -123,10 +123,34 @@ final teamPendingProvider = FutureProvider.autoDispose.family<TeamPending, TeamR
   return ref.watch(teamRepositoryProvider).pending(k.host, k.team);
 }, retry: (_, _) => null);
 
-/// The team board (people, sessions, open asks, leases).
+/// What the team board shows: the viewer's groups (default), one group
+/// ([group] set) or the whole team ([scope] team, admins).
+typedef TeamBoardView = ({TeamBoardScope scope, String group});
+
+class TeamBoardViewNotifier extends Notifier<TeamBoardView> {
+  TeamBoardViewNotifier(this.team);
+  final TeamRef team;
+
+  @override
+  TeamBoardView build() => (scope: TeamBoardScope.groups, group: '');
+
+  void set(TeamBoardView v) => state = v;
+}
+
+/// The board view picked per team (the group selector of the team screen).
+final teamBoardViewProvider = NotifierProvider.family<TeamBoardViewNotifier, TeamBoardView, TeamRef>(TeamBoardViewNotifier.new);
+
+/// The team board (people, sessions, open asks, leases) in the picked view.
 final teamBoardProvider = FutureProvider.autoDispose.family<TeamBoard, TeamRef>((ref, k) {
-  _reReadOnTeamEvents(ref, k, const {'board', 'ask', 'lease', 'roster'});
-  return ref.watch(teamRepositoryProvider).board(k.host, k.team);
+  _reReadOnTeamEvents(ref, k, const {'board', 'ask', 'lease', 'roster', 'group'});
+  final v = ref.watch(teamBoardViewProvider(k));
+  return ref.watch(teamRepositoryProvider).board(k.host, k.team, scope: v.scope, group: v.group);
+}, retry: (_, _) => null);
+
+/// The team's groups (roster baseline plus the signed ledger).
+final teamGroupsProvider = FutureProvider.autoDispose.family<TeamGroups, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'group', 'roster'});
+  return ref.watch(teamRepositoryProvider).groups(k.host, k.team);
 }, retry: (_, _) => null);
 
 /// Outgoing team messages of this host's sessions held for review.
