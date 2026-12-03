@@ -72,6 +72,7 @@ AgentSession toAgentSession(AgentdSessionInfo s, {required String hostId, Pendin
     updatedAt: s.lastOutput ?? s.startedAt,
     pending: pending,
     detail: s.title,
+    team: s.team?.toContract(),
   );
 }
 
@@ -612,6 +613,7 @@ AgentSession withStatus(AgentSession s, {AgentStatus? status, bool? attention, i
   updatedAt: DateTime.now(),
   pending: status == null || status == AgentStatus.waiting ? s.pending : null,
   detail: s.detail,
+  team: s.team,
 );
 
 // A CommonMark fence line (```go, ~~~).

@@ -12,5 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Team device key (`agentd/devicekey`): key operations only.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DeviceKeyChannel") {
+      DeviceKeyChannel.register(with: registrar)
+    }
   }
 }

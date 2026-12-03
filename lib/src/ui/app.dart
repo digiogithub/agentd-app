@@ -17,6 +17,7 @@ import 'screens/hosts_screen.dart';
 import 'screens/mailbox_screen.dart';
 import 'screens/panel_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/team_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
 import 'widgets/host_key_dialog.dart';
@@ -105,10 +106,19 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     nav.push(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
   }
 
-  /// A tapped push: a question opens the Panel (its card is there), any
-  /// other reason the session's chat. The host may still be connecting
+  /// A tapped push: a question opens the Panel (its card is there), a team
+  /// reason Equipo > Pendientes, any other reason the session's chat. The host may still be connecting
   /// (cold start): wait a little for the session to show up.
   Future<void> _openPush(PushOpen p) async {
+    // A team ask to review or to confirm: Equipo > Pendientes of that team.
+    final team = p.team;
+    if (p.isTeam && team != null) {
+      final nav = _navigator.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: p.hostId, team: team, initialTab: TeamTab.pendientes)));
+      return;
+    }
     if (p.reason == 'question') {
       _navigator.currentState?.popUntil((r) => r.isFirst);
       _shell.currentState?.select(0);

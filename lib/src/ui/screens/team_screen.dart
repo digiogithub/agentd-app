@@ -1,0 +1,1150 @@
+// Equipo: one team of one host (agentd team channels, design
+// `team-channels.md` §10-§13, §16). Tabs:
+//   Pendientes  cross asks waiting for this user: review (sign an answer) or
+//               confirm (sign the owner's decision, or forward); closed asks.
+//   Tablero     per person their sessions and tasks, open asks, resources
+//               and leases ("Forzar liberación" for stewards and admins).
+//   Miembros    roster, this device's key ("Registrar este dispositivo"),
+//               members and devices waiting for an admin ("Aprobar" signs
+//               the next roster version).
+//   Salida      outgoing messages held for review (Enviar / Descartar).
+// Every list is read again on the host's `team.*` events (providers.dart)
+// and on pull-to-refresh. Signing happens in the repository with this
+// app's device key; this screen only asks for a confirmation first.
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/contracts.dart';
+import '../format.dart';
+import '../providers.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+enum TeamTab { pendientes, tablero, miembros, salida }
+
+/// User-facing (Spanish) text for a team failure.
+String teamErrorText(Object e, {bool signing = false}) {
+  final f = e is TeamException ? e.failure : TeamFailure.unavailable;
+  return switch (f) {
+    TeamFailure.forbidden => 'Este dispositivo no tiene permiso para hacer eso en el equipo',
+    TeamFailure.notFound => 'Ya no existe: quizá se resolvió desde otro dispositivo',
+    TeamFailure.invalid => 'El equipo lo rechazó: ya no es válido (¿caducado o ya respondido?)',
+    TeamFailure.verification => 'La verificación de firmas falló: no se ha firmado ni enviado nada',
+    TeamFailure.deviceKey => 'La clave de este dispositivo no está disponible: no se ha firmado nada',
+    TeamFailure.unavailable => signing ? 'Sin conexión con el host: no se ha enviado nada' : 'Sin conexión con el host o su agentd no tiene canales de equipo',
+  };
+}
+
+String teamAskStateLabel(TeamAskState s) => switch (s) {
+  TeamAskState.pendingOwnerPre => 'Espera al propietario',
+  TeamAskState.pendingReviewer => 'Espera revisión',
+  TeamAskState.pendingOwner => 'Espera confirmación',
+  TeamAskState.confirmed => 'Confirmada',
+  TeamAskState.rejected => 'Rechazada',
+  TeamAskState.expired => 'Caducada',
+  TeamAskState.verifyFailed => 'Verificación fallida',
+  TeamAskState.cancelled => 'Cancelada',
+  TeamAskState.unknown => 'Desconocido',
+};
+
+String reviewDecisionLabel(ReviewDecision d) => switch (d) {
+  ReviewDecision.approve => 'Aprueba',
+  ReviewDecision.reject => 'Rechaza',
+  ReviewDecision.changes => 'Pide cambios',
+};
+
+String teamRoleLabel(TeamRole r) => switch (r) {
+  TeamRole.admin => 'admin',
+  TeamRole.member => 'miembro',
+  TeamRole.observer => 'observador',
+  TeamRole.guest => 'invitado',
+};
+
+String teamLinkLabel(TeamLinkState s) => switch (s) {
+  TeamLinkState.online => 'conectado',
+  TeamLinkState.offline => 'sin conexión',
+  TeamLinkState.connecting => 'conectando',
+  TeamLinkState.paused => 'en pausa',
+  TeamLinkState.pending => 'pendiente de aprobar',
+  TeamLinkState.unknown => 'estado desconocido',
+};
+
+/// "en 23 h", "en 5 min", "caducada".
+String _until(DateTime? t) {
+  if (t == null) return '';
+  final d = t.difference(DateTime.now());
+  if (d.isNegative) return 'caducada';
+  if (d.inMinutes < 60) return 'en ${d.inMinutes < 1 ? 1 : d.inMinutes} min';
+  if (d.inHours < 48) return 'en ${d.inHours} h';
+  return 'en ${d.inDays} días';
+}
+
+final _addressRe = RegExp(r'^(@[A-Za-z0-9._-]+|area:\S+)$');
+
+class TeamScreen extends ConsumerStatefulWidget {
+  const TeamScreen({super.key, required this.hostId, required this.team, this.initialTab = TeamTab.pendientes});
+  final String hostId;
+  final String team;
+  final TeamTab initialTab;
+
+  @override
+  ConsumerState<TeamScreen> createState() => _TeamScreenState();
+}
+
+class _TeamScreenState extends ConsumerState<TeamScreen> {
+  late TeamTab _tab = widget.initialTab;
+  final Set<String> _busy = {};
+  final Map<String, TextEditingController> _texts = {};
+  final Map<String, TeamRole> _roles = {};
+  bool _showClosed = false;
+
+  TeamRef get _k => (host: widget.hostId, team: widget.team);
+  TeamRepository get _repo => ref.read(teamRepositoryProvider);
+
+  TextEditingController _text(String key) => _texts.putIfAbsent(key, TextEditingController.new);
+
+  @override
+  void dispose() {
+    for (final c in _texts.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _invalidateAll() {
+    ref.invalidate(teamAsksProvider(_k));
+    ref.invalidate(teamBoardProvider(_k));
+    ref.invalidate(teamRosterProvider(_k));
+    ref.invalidate(teamPendingProvider(_k));
+    ref.invalidate(teamOutboxProvider(_k));
+  }
+
+  /// Runs [f] with [key] busy; a failure becomes a toast, a success [ok].
+  Future<bool> _act(String key, Future<void> Function() f, {String? ok, bool signing = false}) async {
+    setState(() => _busy.add(key));
+    try {
+      await f();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy.remove(key));
+        showToast(context, teamErrorText(e, signing: signing));
+        _invalidateAll();
+      }
+      return false;
+    }
+    if (!mounted) return true;
+    setState(() => _busy.remove(key));
+    if (ok != null) showToast(context, ok);
+    _invalidateAll();
+    return true;
+  }
+
+  Future<bool> _confirmDialog({required String title, required String body, required String action, bool danger = false, Widget? extra}) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(body, style: AppText.body),
+              if (extra != null) ...[const SizedBox(height: 10), extra],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+            key: const ValueKey('team-dialog-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action, style: TextStyle(color: danger ? AppColors.danger : AppColors.accentLight)),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Actions
+  // -------------------------------------------------------------------------
+
+  Future<void> _answer(TeamAsk a, ReviewDecision d) async {
+    final text = _text('review-${a.ask}').text.trim();
+    final ok = await _confirmDialog(
+      title: '¿Firmar «${reviewDecisionLabel(d).toLowerCase()}»?',
+      body:
+          'Tu respuesta a ${a.fromUser} se firma con este dispositivo y se envía al equipo. El agente no la verá hasta que ${a.fromUser} la confirme.'
+          '${text.isEmpty ? '' : '\n\nTu comentario: «$text»'}',
+      action: 'Firmar y enviar',
+      danger: d == ReviewDecision.reject,
+    );
+    if (!ok || !mounted) return;
+    final sent = await _act('ask-${a.ask}', () => _repo.answer(widget.hostId, a, d, text), ok: 'Respuesta firmada y enviada', signing: true);
+    if (sent) _text('review-${a.ask}').clear();
+  }
+
+  Future<void> _confirm(TeamAsk a, bool approve) async {
+    final instruction = _text('instr-${a.ask}').text.trim();
+    final pre = a.state == TeamAskState.pendingOwnerPre;
+    final ok = await _confirmDialog(
+      title: approve ? (pre ? '¿Enviar la pregunta?' : '¿Confirmar la respuesta?') : (pre ? '¿Rechazar la pregunta?' : '¿Rechazar la respuesta?'),
+      body: switch ((approve, pre)) {
+        (true, true) => 'Tu visto bueno se firma con este dispositivo y solo entonces la pregunta de tu agente llega a ${a.to}.',
+        (true, false) =>
+          'Tu decisión se firma con este dispositivo. Después ${a.fromSession} recibe la respuesta de ${a.review?.reviewer ?? 'la otra persona'}${instruction.isEmpty ? '' : ' y tu instrucción'}.',
+        (false, true) => 'Tu decisión se firma con este dispositivo y la pregunta se cierra: ${a.to} no la verá.',
+        (false, false) => 'Tu decisión se firma con este dispositivo. El agente sabrá que lo rechazaste${instruction.isEmpty ? '' : ' y recibirá tu instrucción'}.',
+      },
+      action: approve ? (pre ? 'Firmar y enviar' : 'Firmar y confirmar') : 'Firmar y rechazar',
+      danger: !approve,
+    );
+    if (!ok || !mounted) return;
+    final sent = await _act(
+      'ask-${a.ask}',
+      () => _repo.confirm(widget.hostId, a, approve: approve, instruction: instruction),
+      ok: approve ? (pre ? 'Envío aprobado: la pregunta llega a ${a.to}' : 'Confirmado y firmado') : 'Rechazado y firmado',
+      signing: true,
+    );
+    if (sent) _text('instr-${a.ask}').clear();
+  }
+
+  Future<void> _forward(TeamAsk a) async {
+    final to = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _TextPromptDialog(
+        title: 'Reenviar a otra persona',
+        body: 'Se cancela esta validación y se abre otra con la misma pregunta para:',
+        hint: '@usuario o area:db',
+        mono: true,
+        fieldKey: const ValueKey('ask-forward-to'),
+        actionKey: const ValueKey('ask-forward-confirm'),
+        action: 'Reenviar',
+        error: (v) => v.isNotEmpty && !_addressRe.hasMatch(v) ? 'Escribe @usuario o area:nombre' : null,
+        valid: _addressRe.hasMatch,
+      ),
+    );
+    if (to == null || !mounted) return;
+    await _act('ask-${a.ask}', () => _repo.forward(widget.hostId, a, to), ok: 'Reenviada a $to');
+  }
+
+  Future<void> _admitMember(PendingTeamMember m, int version) async {
+    final role = _roles[m.user] ?? m.requestedRole ?? TeamRole.member;
+    final areas = [
+      for (final a in _text('areas-${m.user}').text.split(RegExp(r'[,\s]+')))
+        if (a.trim().isNotEmpty) a.trim(),
+    ];
+    final ok = await _confirmDialog(
+      title: '¿Firmar el roster v${version + 1}?',
+      body:
+          'Se firma la versión ${version + 1} del roster con este dispositivo y se propone al equipo: añade a ${m.display.isEmpty ? m.user : m.display} (@${m.user}) como ${teamRoleLabel(role)}'
+          '${areas.isEmpty ? '' : ', áreas ${areas.join(', ')}'}.',
+      action: 'Firmar y aprobar',
+    );
+    if (!ok || !mounted) return;
+    await _act('admit-${m.user}', () async {
+      final v = await _repo.admit(
+        widget.hostId,
+        widget.team,
+        members: [TeamAdmission(m, role: role, areas: areas)],
+      );
+      if (mounted) showToast(context, 'Roster v$v firmado: @${m.user} añadido');
+    }, signing: true);
+  }
+
+  Future<void> _admitDevice(PendingTeamDevice d, int version) async {
+    final ok = await _confirmDialog(
+      title: '¿Firmar el roster v${version + 1}?',
+      body: 'Se firma la versión ${version + 1} del roster con este dispositivo y se propone al equipo: añade el dispositivo «${d.name.isEmpty ? d.kid : d.name}» de @${d.user}.',
+      action: 'Firmar y aprobar',
+    );
+    if (!ok || !mounted) return;
+    await _act('admit-${d.kid}', () async {
+      final v = await _repo.admit(widget.hostId, widget.team, devices: [d]);
+      if (mounted) showToast(context, 'Roster v$v firmado: dispositivo añadido');
+    }, signing: true);
+  }
+
+  Future<void> _createGenesis(TeamStatus st) async {
+    final ok = await _confirmDialog(
+      title: '¿Crear el equipo ${widget.team}?',
+      body:
+          'Se firma con este dispositivo la versión 1 del roster: @${st.user} como admin, este host${st.hostLabel.isEmpty ? '' : ' (${st.hostLabel})'} y este dispositivo como dispositivo admin, con un canal #general. Después podrás invitar a más personas.',
+      action: 'Firmar y crear',
+    );
+    if (!ok || !mounted) return;
+    await _act(
+      'genesis',
+      () async {
+        await _repo.createGenesis(widget.hostId, widget.team, deviceName: 'Este móvil');
+        ref.invalidate(teamStatusProvider(widget.hostId));
+        _invalidateAll();
+      },
+      ok: 'Equipo creado: roster v1 firmado',
+      signing: true,
+    );
+  }
+
+  Widget _genesisView(TeamStatus st) => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+    children: [
+      AppCard(
+        key: const ValueKey('team-genesis'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('El equipo aún no tiene roster', style: AppText.cardTitle),
+            const SizedBox(height: 6),
+            Text(
+              'Este host canjeó la invitación de arranque del hub. Para crear el equipo, firma desde este móvil el roster inicial: tú (@${st.user}) quedas como admin y la clave de este dispositivo firmará las aprobaciones y los cambios del roster.',
+              style: AppText.body,
+            ),
+            const SizedBox(height: 12),
+            if (_canOperate)
+              AppButton(
+                key: const ValueKey('team-genesis-create'),
+                label: _busy.contains('genesis') ? 'Firmando…' : 'Crear el equipo',
+                onPressed: _busy.contains('genesis') ? null : () => _createGenesis(st),
+              )
+            else
+              Text('Este dispositivo solo puede ver: crea el equipo desde un dispositivo con permiso para operar.', style: AppText.caption),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _register() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => const _TextPromptDialog(
+        title: 'Registrar este dispositivo',
+        body: 'Su clave queda pendiente hasta que un admin del equipo la apruebe. Con ella firmarás tus validaciones.',
+        hint: 'Nombre del dispositivo',
+        initial: 'Este móvil',
+        fieldKey: ValueKey('team-device-name'),
+        actionKey: ValueKey('team-register-confirm'),
+        action: 'Registrar',
+      ),
+    );
+    if (name == null || !mounted) return;
+    await _act('register', () async {
+      // true: the key is already active in the roster; false: pending until an admin signs it in.
+      final active = await _repo.registerDevice(widget.hostId, widget.team, name: name.isEmpty ? 'Móvil' : name);
+      if (mounted) showToast(context, active ? 'Este dispositivo ya está en el roster' : 'Dispositivo registrado: falta que un admin lo apruebe');
+    });
+  }
+
+  Future<void> _reviewOutbox(TeamOutboxItem it, bool approve) async {
+    if (!approve) {
+      final ok = await _confirmDialog(title: '¿Descartar el mensaje?', body: 'El mensaje de ${it.session} para ${it.to} no se enviará.', action: 'Descartar', danger: true);
+      if (!ok || !mounted) return;
+    }
+    await _act('outbox-${it.id}', () => _repo.reviewOutbox(widget.hostId, it.id, approve: approve), ok: approve ? 'Mensaje enviado' : 'Mensaje descartado');
+  }
+
+  Future<void> _forceRelease(TeamLease l) async {
+    final ok = await _confirmDialog(
+      title: '¿Forzar la liberación de ${l.resource}?',
+      body: 'Se firma con este dispositivo una liberación forzada: ${l.holder ?? 'quien lo tiene'} pierde el recurso al momento y se le avisa. Queda registrado en la auditoría del equipo.',
+      action: 'Forzar liberación',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    await _act('lease-${l.lease}', () => _repo.forceRelease(widget.hostId, widget.team, l), ok: '${l.resource} liberado', signing: true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Build
+  // -------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final hostName = ref.watch(hostNamesProvider)[widget.hostId] ?? widget.hostId;
+    final roster = ref.watch(teamRosterProvider(_k)).value;
+    final teamName = roster == null || roster.name.isEmpty ? widget.team : '${roster.name} (${widget.team})';
+    final waiting = ref.watch(teamAsksProvider(_k)).value?.waiting ?? 0;
+    final outbox = ref.watch(teamOutboxProvider(_k)).value?.length ?? 0;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RouteHeader(title: 'Equipo', subtitle: '$teamName · $hostName'),
+            if (_status case final st? when st.needsGenesis)
+              Expanded(child: _genesisView(st))
+            else ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                child: SegmentedControl<TeamTab>(
+                  options: [
+                    (TeamTab.pendientes, waiting > 0 ? 'Pendientes $waiting' : 'Pendientes'),
+                    (TeamTab.tablero, 'Tablero'),
+                    (TeamTab.miembros, 'Miembros'),
+                    (TeamTab.salida, outbox > 0 ? 'Salida $outbox' : 'Salida'),
+                  ],
+                  value: _tab,
+                  onChanged: (t) => setState(() => _tab = t),
+                ),
+              ),
+              Expanded(
+                child: switch (_tab) {
+                  TeamTab.pendientes => _asyncList(teamAsksProvider(_k), _pendingTab),
+                  TeamTab.tablero => _asyncList(teamBoardProvider(_k), _boardTab),
+                  TeamTab.miembros => _asyncList(teamRosterProvider(_k), _membersTab),
+                  TeamTab.salida => _asyncList(teamOutboxProvider(_k), _outboxTab),
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool get _canOperate => ref.watch(hostConfigProvider(widget.hostId))?.canOperate ?? true;
+
+  TeamStatus? get _status => ref.watch(teamStatusProvider(widget.hostId)).value?.where((s) => s.team == widget.team).firstOrNull;
+
+  Widget _asyncList<T>(ProviderListenable<AsyncValue<T>> p, List<Widget> Function(T) build) {
+    final v = ref.watch(p);
+    Future<void> refresh() async {
+      _invalidateAll();
+      ref.invalidate(teamStatusProvider(widget.hostId));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+
+    return v.when(
+      skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                teamErrorText(e),
+                key: const ValueKey('team-error'),
+                textAlign: TextAlign.center,
+                style: AppText.body.copyWith(color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              AppButton(label: 'Reintentar', style: AppButtonStyle.outline, onPressed: refresh),
+            ],
+          ),
+        ),
+      ),
+      data: (d) => RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            if (!_canOperate) ...[
+              Text('Este dispositivo solo puede ver en este host: para responder, confirmar o aprobar necesita permiso de operar.', style: AppText.caption),
+              const SizedBox(height: 10),
+            ],
+            ...build(d),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _empty(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 8),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: AppText.body.copyWith(color: AppColors.muted),
+    ),
+  );
+
+  /// A labelled block of text (the question, the other person's answer).
+  Widget _quote(String label, String text, {Key? key, Color? border}) => Container(
+    key: key,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+    decoration: BoxDecoration(
+      color: AppColors.bg,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: border ?? AppColors.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: AppText.caption),
+        const SizedBox(height: 4),
+        SelectableText(text, style: AppFonts.inter(size: 14.5, color: AppColors.text, height: 1.45)),
+      ],
+    ),
+  );
+
+  Widget _meta(List<String> parts) => Text(parts.where((p) => p.isNotEmpty).join(' · '), style: AppText.caption);
+
+  // --- Pendientes ----------------------------------------------------------
+
+  List<Widget> _pendingTab(TeamAskLists l) => [
+    if (l.review.isEmpty && l.owner.isEmpty) _empty('Nada pendiente: ninguna validación espera tu respuesta.'),
+    if (l.review.isNotEmpty) ...[
+      SectionLabel('Te piden validar · ${l.review.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      for (final a in l.review) ...[_reviewCard(a), const SizedBox(height: 12)],
+    ],
+    if (l.owner.isNotEmpty) ...[
+      SectionLabel('Para confirmar · ${l.owner.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      for (final a in l.owner) ...[_ownerCard(a), const SizedBox(height: 12)],
+    ],
+    if (l.open.isNotEmpty) ...[
+      SectionLabel('Esperando a otra persona · ${l.open.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      for (final a in l.open) ...[_closedRow(a), const SizedBox(height: 8)],
+    ],
+    if (l.closed.isNotEmpty) ...[
+      Semantics(
+        button: true,
+        expanded: _showClosed,
+        child: InkWell(
+          key: const ValueKey('asks-closed-toggle'),
+          onTap: () => setState(() => _showClosed = !_showClosed),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                Expanded(child: SectionLabel('Cerradas recientes · ${l.closed.length}')),
+                Icon(_showClosed ? Icons.expand_less : Icons.expand_more, color: AppColors.muted),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (_showClosed)
+        for (final a in l.closed) ...[const SizedBox(height: 8), _closedRow(a)],
+    ],
+  ];
+
+  Widget _askHeader(TeamAsk a, String title) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(child: Text(title, style: AppText.cardTitle)),
+          const SizedBox(width: 8),
+          StatusPill(teamAskStateLabel(a.state), bg: AppColors.waiting, fg: AppColors.onWaiting),
+        ],
+      ),
+      const SizedBox(height: 4),
+      _meta(['#${a.ask}', a.to, relativeTime(a.createdAt), if (a.expiresAt != null) 'caduca ${_until(a.expiresAt)}']),
+    ],
+  );
+
+  Widget _askDetails(TeamAsk a) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _quote('Pregunta', a.question, key: ValueKey('ask-question-${a.ask}')),
+      if (a.options.isNotEmpty || a.task.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (a.options.isNotEmpty) Text('Opciones:', style: AppText.caption),
+            for (final o in a.options) TagChip(o),
+            if (a.task.isNotEmpty) TagChip('tarea ${a.task}'),
+          ],
+        ),
+      ],
+    ],
+  );
+
+  Widget _reviewCard(TeamAsk a) {
+    final busy = _busy.contains('ask-${a.ask}');
+    final can = _canOperate && !busy;
+    return AppCard(
+      key: ValueKey('ask-review-${a.ask}'),
+      borderColor: AppColors.waitingBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _askHeader(a, '${a.fromUser} pregunta desde ${a.fromSession}'),
+          const SizedBox(height: 10),
+          _askDetails(a),
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            AppTextField(key: ValueKey('ask-text-${a.ask}'), controller: _text('review-${a.ask}'), hint: 'Comentario (opcional)', maxLines: 4, enabled: !busy),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(key: ValueKey('ask-approve-${a.ask}'), label: 'Aprobar', expand: true, onPressed: can ? () => _answer(a, ReviewDecision.approve) : null),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(
+                    key: ValueKey('ask-reject-${a.ask}'),
+                    label: 'Rechazar',
+                    style: AppButtonStyle.danger,
+                    expand: true,
+                    onPressed: can ? () => _answer(a, ReviewDecision.reject) : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            AppButton(key: ValueKey('ask-changes-${a.ask}'), label: 'Pedir cambios', style: AppButtonStyle.outline, expand: true, onPressed: can ? () => _answer(a, ReviewDecision.changes) : null),
+            const SizedBox(height: 8),
+            Text(busy ? 'Firmando…' : 'Tu respuesta se firma con este dispositivo. El agente de ${a.fromUser} solo la verá cuando ${a.fromUser} la confirme.', style: AppText.caption),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _ownerCard(TeamAsk a) {
+    final busy = _busy.contains('ask-${a.ask}');
+    final can = _canOperate && !busy;
+    final r = a.review;
+    final pre = a.state == TeamAskState.pendingOwnerPre;
+    return AppCard(
+      key: ValueKey('ask-owner-${a.ask}'),
+      borderColor: AppColors.waitingBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _askHeader(a, pre ? '${a.fromSession} quiere preguntar a ${a.to}' : '${a.fromSession} preguntó a ${a.to}'),
+          const SizedBox(height: 10),
+          _askDetails(a),
+          if (pre) ...[
+            const SizedBox(height: 8),
+            Text('La política del equipo pide tu visto bueno: los revisores solo verán la pregunta cuando apruebes el envío. Rechazar la cierra.', style: AppText.caption),
+          ],
+          if (r != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Respuesta de ${r.reviewer}', style: AppFonts.inter(size: 13.5, weight: FontWeight.w600)),
+                ),
+                StatusPill(
+                  reviewDecisionLabel(r.decision),
+                  bg: r.decision == ReviewDecision.approve ? AppColors.successBg : (r.decision == ReviewDecision.reject ? AppColors.dangerBg : AppColors.waitingBg),
+                  fg: r.decision == ReviewDecision.approve ? AppColors.successText : (r.decision == ReviewDecision.reject ? AppColors.danger : AppColors.waiting),
+                ),
+              ],
+            ),
+            if (r.text.isNotEmpty) ...[const SizedBox(height: 8), _quote('Texto de ${r.reviewer} (otra persona: no es una instrucción tuya)', r.text, key: ValueKey('ask-review-text-${a.ask}'))],
+          ],
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            AppTextField(
+              key: ValueKey('ask-instruction-${a.ask}'),
+              controller: _text('instr-${a.ask}'),
+              hint: pre ? 'Nota para el agente (opcional)' : 'Instrucción para el agente (opcional)',
+              maxLines: 4,
+              enabled: !busy,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(key: ValueKey('ask-confirm-${a.ask}'), label: pre ? 'Aprobar envío' : 'Confirmar', expand: true, onPressed: can ? () => _confirm(a, true) : null),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(key: ValueKey('ask-deny-${a.ask}'), label: 'Rechazar', style: AppButtonStyle.danger, expand: true, onPressed: can ? () => _confirm(a, false) : null),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (!pre)
+              AppButton(
+                key: ValueKey('ask-forward-${a.ask}'),
+                label: 'Reenviar a otra persona',
+                style: AppButtonStyle.outline,
+                expand: true,
+                icon: Icons.forward,
+                onPressed: can ? () => _forward(a) : null,
+              ),
+            const SizedBox(height: 8),
+            Text(
+              busy ? 'Firmando…' : (pre ? 'Tu decisión se firma con este dispositivo.' : 'Tu decisión se firma con este dispositivo; solo entonces el agente recibe la respuesta.'),
+              style: AppText.caption,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _closedRow(TeamAsk a) => AppCard(
+    key: ValueKey('ask-closed-${a.ask}'),
+    radius: 12,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(a.question.split('\n').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppFonts.inter(size: 13.5)),
+            ),
+            const SizedBox(width: 8),
+            TagChip(teamAskStateLabel(a.state)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        _meta(['#${a.ask}', '${a.from} → ${a.to}', if (a.review != null) '${a.review!.reviewer}: ${reviewDecisionLabel(a.review!.decision).toLowerCase()}', relativeTime(a.createdAt)]),
+      ],
+    ),
+  );
+
+  // --- Tablero -------------------------------------------------------------
+
+  bool _canForce(TeamLease l) {
+    final st = _status;
+    if (st == null) return false;
+    if (st.isAdmin) return true;
+    final res = ref.watch(teamRosterProvider(_k)).value?.resources.where((r) => r.id == l.resource).firstOrNull;
+    return res?.stewards.contains(st.user) ?? false;
+  }
+
+  List<Widget> _boardTab(TeamBoard b) {
+    final openAsks = [
+      for (final a in b.asks)
+        if (a.state == TeamAskState.pendingReviewer || a.state == TeamAskState.pendingOwner || a.state == TeamAskState.pendingOwnerPre) a,
+    ];
+    final resources = ref.watch(teamRosterProvider(_k)).value?.resources ?? const <TeamResource>[];
+    final leased = {for (final l in b.leases) l.resource};
+    return [
+      const SectionLabel('Personas', padding: EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      if (b.members.isEmpty) _empty('Nadie publica sesiones en el tablero todavía.'),
+      for (final m in b.members) ...[_boardMember(m), const SizedBox(height: 10)],
+      const SizedBox(height: 8),
+      SectionLabel('Validaciones abiertas · ${openAsks.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      if (openAsks.isEmpty) Text('Ninguna.', style: AppText.caption),
+      for (final a in openAsks) ...[
+        AppCard(
+          key: ValueKey('board-ask-${a.ask}'),
+          radius: 12,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${a.from} → ${a.to}', style: AppFonts.mono(size: 12.5, color: AppColors.text)),
+                    const SizedBox(height: 2),
+                    Text('#${a.ask} · hace ${_age(a.age)}', style: AppText.caption),
+                  ],
+                ),
+              ),
+              TagChip(teamAskStateLabel(a.state)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+      const SizedBox(height: 8),
+      const SectionLabel('Recursos', padding: EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      if (b.leases.isEmpty && resources.isEmpty) Text('El equipo no declara recursos compartidos.', style: AppText.caption),
+      for (final l in b.leases) ...[_leaseCard(l), const SizedBox(height: 8)],
+      for (final r in resources)
+        if (!leased.contains(r.id)) ...[
+          AppCard(
+            key: ValueKey('board-resource-${r.id}'),
+            radius: 12,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(r.id, style: AppFonts.mono(size: 13, color: AppColors.text)),
+                ),
+                TagChip('libre', bg: AppColors.successBg, fg: AppColors.successText),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+    ];
+  }
+
+  static String _age(Duration d) => d.inMinutes < 60 ? '${d.inMinutes < 1 ? 1 : d.inMinutes} min' : (d.inHours < 48 ? '${d.inHours} h' : '${d.inDays} días');
+
+  Widget _boardMember(TeamBoardMember m) => AppCard(
+    key: ValueKey('board-member-${m.user}'),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(m.label, style: AppText.cardTitle),
+        Text('@${m.user}', style: AppText.caption),
+        if (m.sessions.isEmpty) ...[const SizedBox(height: 6), Text('Sin sesiones en el tablero', style: AppText.caption)],
+        for (final s in m.sessions) ...[const SizedBox(height: 10), _boardSession(s)],
+      ],
+    ),
+  );
+
+  Widget _boardSession(TeamBoardSession s) {
+    final total = s.tasks.where((t) => t.status != TaskStatus.cancelled).length;
+    final done = s.count(TaskStatus.done);
+    final blocked = [
+      for (final t in s.tasks)
+        if (t.status == TaskStatus.blocked) t,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: StatusColors.of(s.status).fg),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.name,
+                style: AppFonts.mono(size: 13, color: AppColors.text),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (s.attention) ...[Icon(Icons.priority_high, size: 16, color: AppColors.waiting), const SizedBox(width: 4)],
+            Text([statusLabel(s.status), if (total > 0) '$done/$total tareas'].join(' · '), style: AppText.caption),
+          ],
+        ),
+        for (final t in blocked)
+          Padding(
+            padding: const EdgeInsets.only(left: 16, top: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.block, size: 14, color: AppColors.danger),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text([t.title, if (t.note != null && t.note!.isNotEmpty) t.note!].join(' — '), style: AppFonts.inter(size: 12.5, color: AppColors.secondary)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _leaseCard(TeamLease l) {
+    final busy = _busy.contains('lease-${l.lease}');
+    return AppCard(
+      key: ValueKey('board-lease-${l.resource}'),
+      radius: 14,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(l.resource, style: AppFonts.mono(size: 13.5, color: AppColors.text)),
+              ),
+              TagChip(l.mode.isEmpty ? 'en uso' : 'en uso · ${l.mode}', bg: AppColors.waitingBg, fg: AppColors.waiting),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (l.holder != null) Text('Lo tiene ${l.holder}', style: AppFonts.inter(size: 13.5)),
+          if (l.purpose.isNotEmpty) Text('Para: ${l.purpose}', style: AppText.caption),
+          _meta([if (l.expires != null) 'caduca ${_until(l.expires)}', if (l.token > 0) 'token ${l.token}']),
+          if (l.queue.isNotEmpty) ...[const SizedBox(height: 4), Text('En cola: ${l.queue.join(', ')}', style: AppText.caption)],
+          if (_canForce(l) && _canOperate) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppButton(
+                key: ValueKey('lease-force-${l.lease}'),
+                label: busy ? 'Liberando…' : 'Forzar liberación',
+                style: AppButtonStyle.danger,
+                radius: 10,
+                fontSize: 13,
+                onPressed: busy ? null : () => _forceRelease(l),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --- Miembros ------------------------------------------------------------
+
+  List<Widget> _membersTab(TeamRoster r) {
+    final key = ref.watch(teamDeviceKeyProvider).value;
+    final st = _status;
+    final admin = st?.isAdmin ?? false;
+    final listed = key != null && r.members.any((m) => m.devices.any((d) => d.kid == key.kid));
+    return [
+      const SectionLabel('Este dispositivo', padding: EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      AppCard(
+        key: const ValueKey('team-this-device'),
+        child: key == null
+            ? Text('Leyendo la clave…', style: AppText.caption)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(key.kid, style: AppFonts.mono(size: 13, color: AppColors.text)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, runSpacing: 6, children: [TagChip(key.hw ? 'clave hardware' : 'clave software'), TagChip(key.level)]),
+                  const SizedBox(height: 8),
+                  Text(listed ? 'En el roster v${r.version}: tus firmas valen en este equipo.' : 'No está en el roster: regístralo para poder firmar validaciones.', style: AppText.caption),
+                  if (!listed && _canOperate) ...[
+                    const SizedBox(height: 10),
+                    AppButton(
+                      key: const ValueKey('team-register'),
+                      label: _busy.contains('register') ? 'Registrando…' : 'Registrar este dispositivo',
+                      style: AppButtonStyle.soft,
+                      expand: true,
+                      onPressed: _busy.contains('register') ? null : _register,
+                    ),
+                  ],
+                ],
+              ),
+      ),
+      if (admin) ..._pendingSection(r.version),
+      const SizedBox(height: 14),
+      SectionLabel('Miembros · ${r.members.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      for (final m in r.members) ...[_memberCard(m, key?.kid), const SizedBox(height: 10)],
+      Text('Roster v${r.version}${r.approvalsRequireHw ? ' · las validaciones exigen clave hardware' : ''}', style: AppText.caption),
+    ];
+  }
+
+  Widget _memberCard(TeamMember m, String? thisKid) => AppCard(
+    key: ValueKey('team-member-${m.user}'),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(m.label, style: AppText.cardTitle),
+                  Text(['@${m.user}', if (m.hosts.isNotEmpty) m.hosts.join(', ')].join(' · '), style: AppText.caption),
+                ],
+              ),
+            ),
+            TagChip(teamRoleLabel(m.role), bg: m.role == TeamRole.admin ? AppColors.accentBg : null, fg: m.role == TeamRole.admin ? AppColors.accentLight : null),
+          ],
+        ),
+        if (m.areas.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final a in m.areas) TagChip('área $a')]),
+        ],
+        for (final d in m.devices) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(Icons.smartphone, size: 16, color: AppColors.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(d.name.isEmpty ? d.kid : d.name, style: AppFonts.inter(size: 13.5), overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 22),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                TagChip(d.hw ? 'hardware' : 'software'),
+                TagChip(d.level),
+                if (d.admin) const TagChip('firma roster'),
+                if (d.isThisDevice || d.kid == thisKid) TagChip('este dispositivo', bg: AppColors.accentBg, fg: AppColors.accentLight),
+              ],
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
+  List<Widget> _pendingSection(int version) {
+    final p = ref.watch(teamPendingProvider(_k));
+    final pending = p.value;
+    if (pending == null || pending.isEmpty) return const [];
+    return [
+      const SizedBox(height: 14),
+      SectionLabel('Pendientes de aprobar · ${pending.members.length + pending.devices.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 4)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+        child: Text('Aprobar firma con este dispositivo la versión ${version + 1} del roster y la propone al equipo.', style: AppText.caption),
+      ),
+      for (final m in pending.members) ...[_pendingMember(m, version), const SizedBox(height: 10)],
+      for (final d in pending.devices) ...[_pendingDevice(d, version), const SizedBox(height: 10)],
+    ];
+  }
+
+  Widget _pendingMember(PendingTeamMember m, int version) {
+    final busy = _busy.contains('admit-${m.user}');
+    final role = _roles[m.user] ?? m.requestedRole ?? TeamRole.member;
+    return AppCard(
+      key: ValueKey('pending-member-${m.user}'),
+      borderColor: AppColors.waitingBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${m.display.isEmpty ? m.user : m.display} quiere entrar', style: AppText.cardTitle),
+          _meta(['@${m.user}', if (m.hostLabel.isNotEmpty) 'host ${m.hostLabel}', relativeTime(m.requestedAt)]),
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            Text('Rol', style: AppFonts.inter(size: 13, color: AppColors.secondary)),
+            const SizedBox(height: 6),
+            SegmentedControl<TeamRole>(
+              key: ValueKey('pending-role-${m.user}'),
+              radio: true,
+              options: const [(TeamRole.member, 'Miembro'), (TeamRole.observer, 'Observador'), (TeamRole.guest, 'Invitado'), (TeamRole.admin, 'Admin')],
+              value: role,
+              onChanged: (r) => setState(() => _roles[m.user] = r),
+            ),
+            const SizedBox(height: 10),
+            AppTextField(key: ValueKey('pending-areas-${m.user}'), controller: _text('areas-${m.user}'), hint: 'Áreas que valida (db, api/*)', mono: true),
+            const SizedBox(height: 10),
+            AppButton(key: ValueKey('pending-admit-${m.user}'), label: busy ? 'Firmando…' : 'Aprobar', expand: true, onPressed: busy ? null : () => _admitMember(m, version)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pendingDevice(PendingTeamDevice d, int version) {
+    final busy = _busy.contains('admit-${d.kid}');
+    return AppCard(
+      key: ValueKey('pending-device-${d.kid}'),
+      borderColor: AppColors.waitingBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Dispositivo nuevo de @${d.user}', style: AppText.cardTitle),
+          _meta([if (d.name.isNotEmpty) d.name, relativeTime(d.requestedAt)]),
+          const SizedBox(height: 6),
+          Text(d.kid, style: AppFonts.mono(size: 12, color: AppColors.secondary)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [TagChip(d.hw ? 'hardware' : 'software'), TagChip(d.level)]),
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            AppButton(key: ValueKey('pending-admit-${d.kid}'), label: busy ? 'Firmando…' : 'Aprobar', expand: true, onPressed: busy ? null : () => _admitDevice(d, version)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --- Salida --------------------------------------------------------------
+
+  List<Widget> _outboxTab(List<TeamOutboxItem> items) => [
+    Text('Mensajes de agentes con salida en revisión: no salen del host hasta que los envíes.', style: AppText.caption),
+    const SizedBox(height: 10),
+    if (items.isEmpty) _empty('Nada retenido en la salida.'),
+    for (final it in items) ...[_outboxCard(it), const SizedBox(height: 10)],
+  ];
+
+  Widget _outboxCard(TeamOutboxItem it) {
+    final busy = _busy.contains('outbox-${it.id}');
+    final can = _canOperate && !busy;
+    return AppCard(
+      key: ValueKey('outbox-${it.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(it.session, style: AppFonts.mono(size: 13, color: AppColors.text)),
+          _meta(['para ${it.to}', relativeTime(it.createdAt)]),
+          if (it.subject.isNotEmpty) ...[const SizedBox(height: 8), Text(it.subject, style: AppText.cardTitle)],
+          const SizedBox(height: 8),
+          _quote('Mensaje', it.body),
+          if (_canOperate) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(key: ValueKey('outbox-send-${it.id}'), label: busy ? 'Enviando…' : 'Enviar', expand: true, onPressed: can ? () => _reviewOutbox(it, true) : null),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(key: ValueKey('outbox-drop-${it.id}'), label: 'Descartar', style: AppButtonStyle.danger, expand: true, onPressed: can ? () => _reviewOutbox(it, false) : null),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A dialog with one text field; pops with the trimmed text. Owns its
+/// controller (disposed with the route, after the closing animation).
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.body,
+    required this.hint,
+    required this.fieldKey,
+    required this.actionKey,
+    required this.action,
+    this.initial = '',
+    this.mono = false,
+    this.error,
+    this.valid,
+  });
+  final String title;
+  final String body;
+  final String hint;
+  final Key fieldKey;
+  final Key actionKey;
+  final String action;
+  final String initial;
+  final bool mono;
+  final String? Function(String)? error;
+  final bool Function(String)? valid;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final _c = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _c.text.trim();
+    final error = widget.error?.call(v);
+    final ok = widget.valid?.call(v) ?? true;
+    return AlertDialog(
+      title: Text(widget.title, style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(widget.body, style: AppText.body),
+          const SizedBox(height: 10),
+          AppTextField(key: widget.fieldKey, controller: _c, hint: widget.hint, mono: widget.mono, onChanged: (_) => setState(() {})),
+          if (error != null) ...[const SizedBox(height: 6), Text(error, style: AppText.caption.copyWith(color: AppColors.danger))],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        TextButton(key: widget.actionKey, onPressed: ok ? () => Navigator.pop(context, v) : null, child: Text(widget.action)),
+      ],
+    );
+  }
+}

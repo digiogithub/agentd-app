@@ -1,0 +1,391 @@
+// AgentdTeamRepository over the fake daemon with real signatures (software
+// P-256 keys): roster check, admin roster update, reviewer answer, owner
+// confirmation, force release, and the refusals that sign nothing.
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:agentd_app/src/agentd/agentd.dart';
+import 'package:agentd_app/src/core/contracts.dart';
+import 'package:agentd_app/src/data/data.dart';
+import 'package:agentd_app/src/team/team.dart' as tm;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../agentd/fake_daemon.dart';
+import 'fakes.dart';
+
+String hostKey(int fill) => tm.b64urlEncode(List.filled(32, fill));
+
+Uint8List scalar(int fill) => Uint8List.fromList(List.filled(31, 0) + [fill]);
+
+void main() {
+  late FakeDaemon d;
+  late AgentdClients clients;
+  late tm.SoftwareDeviceKey me; // jose's phone (admin device)
+  late tm.SoftwareDeviceKey beto; // beto's phone (reviewer)
+  late tm.DeviceKeyInfo meInfo;
+  late tm.DeviceKeyInfo betoInfo;
+  late AgentdTeamRepository repo;
+  late Uint8List bodyBytes;
+  late tm.SignedStatement<tm.RosterStatement> head;
+  final now = DateTime.utc(2026, 12, 2, 10, 30);
+
+  Map<String, Object?> body({int version = 1, bool meAdmin = true}) => {
+    'team': 'acme',
+    'version': version,
+    'name': 'Acme',
+    'members': [
+      {
+        'user': 'jose',
+        'display': 'José',
+        'role': meAdmin ? 'admin' : 'member',
+        'hosts': [
+          {'key': hostKey(1), 'label': 'portatil'},
+        ],
+        'devices': [
+          {'kid': meInfo.kid, 'pub': meInfo.pub, 'name': 'Pixel', 'hw': true, 'level': 'strongbox', 'admin': meAdmin},
+        ],
+        'areas': ['infra/*'],
+      },
+      {
+        'user': 'beto',
+        'display': 'Beto',
+        'role': 'member',
+        'hosts': [
+          {'key': hostKey(2), 'label': 'beto-pc'},
+        ],
+        'devices': [
+          {'kid': betoInfo.kid, 'pub': betoInfo.pub, 'name': 'iPhone', 'hw': true, 'level': 'se', 'admin': false},
+        ],
+        'areas': ['db'],
+      },
+    ],
+    'channels': [
+      {
+        'name': 'backend',
+        'members': ['*'],
+        'post': ['*'],
+      },
+    ],
+    'resources': [
+      {'id': 'staging-db', 'kind': 'database', 'mode': 'exclusive', 'max_lease': '2h', 'stewards': ['jose']},
+    ],
+    'policy': {'ask_outbound': 'direct'},
+  };
+
+  Future<void> serveRoster({bool meAdmin = true, tm.DeviceKeyPort? signer}) async {
+    bodyBytes = Uint8List.fromList(utf8.encode(jsonEncode(body(meAdmin: meAdmin))));
+    final st = tm.RosterStatement(team: 'acme', version: 1, prev: tm.genesisPrev, body: tm.sha256Hex(bodyBytes), issuedAt: '2026-12-02T09:00:00Z');
+    head = await tm.signStatement(signer ?? me, st);
+    d.answer('team_members', {'version': 1, 'statement': head.toJson(), 'body': tm.b64urlEncode(bodyBytes)});
+  }
+
+  void serveStatus({String user = 'jose'}) => d.answer('team_status', {
+    'teams': [
+      {'team': 'acme', 'user': user, 'role': 'admin', 'state': 'online', 'roster_version': 1},
+    ],
+  });
+
+  TeamAsk askFor({String from = 'ana/claude@api', List<String> reviewers = const ['jose'], String question = 'May I raise the pool?\nIt saturated.', TeamAskReview? review}) {
+    final i = from.indexOf('/');
+    final q = tm.askQhash(team: 'acme', ask: 'a17', from: from, to: 'area:infra', question: question, options: const ['yes', 'no'], task: 't3', created: '2026-12-02T10:00:00Z');
+    return TeamAsk(
+      team: 'acme',
+      ask: 'a17',
+      fromUser: from.substring(0, i),
+      fromSession: from.substring(i + 1),
+      to: 'area:infra',
+      reviewers: reviewers,
+      question: question,
+      options: const ['yes', 'no'],
+      task: 't3',
+      created: '2026-12-02T10:00:00Z',
+      expires: '2026-12-03T10:00:00Z',
+      state: review == null ? TeamAskState.pendingReviewer : TeamAskState.pendingOwner,
+      qhash: q,
+      review: review,
+    );
+  }
+
+  setUp(() async {
+    d = FakeDaemon();
+    final hosts = StubHosts([onlineHost('h', testCaps())], {'h': DataShell(daemon: d)});
+    clients = AgentdClients(hosts);
+    me = tm.SoftwareDeviceKey(privateScalar: scalar(7));
+    beto = tm.SoftwareDeviceKey(privateScalar: scalar(9));
+    meInfo = (await me.current())!;
+    betoInfo = (await beto.current())!;
+    repo = AgentdTeamRepository(clients: clients, key: me, now: () => now);
+    serveStatus();
+    await serveRoster();
+  });
+
+  test('status: a daemon without team channels means no team', () async {
+    d.handlers.remove('team_status');
+    expect(await repo.status('h'), isEmpty);
+  });
+
+  test('roster: checked, mapped, this device marked', () async {
+    final r = await repo.roster('h', 'acme');
+    expect((r.team, r.version, r.name, r.askOutbound), ('acme', 1, 'Acme', 'direct'));
+    final jose = r.member('jose')!;
+    expect((jose.role, jose.label, jose.hosts.single, jose.areas.single), (TeamRole.admin, 'José', 'portatil', 'infra/*'));
+    expect((jose.devices.single.isThisDevice, jose.devices.single.admin, jose.devices.single.level), (true, true, 'strongbox'));
+    expect(r.member('beto')!.devices.single.isThisDevice, isFalse);
+    expect((r.channels.single.name, r.resources.single.id), ('backend', 'staging-db'));
+    expect(r.resources.single.stewards, ['jose']);
+  });
+
+  test('roster: a tampered body or a non-admin signer is refused', () async {
+    final other = Uint8List.fromList(utf8.encode(jsonEncode(body()..['name'] = 'Evil')));
+    d.answer('team_members', {'version': 1, 'statement': head.toJson(), 'body': tm.b64urlEncode(other)});
+    await expectLater(repo.roster('h', 'acme'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.verification)));
+    await serveRoster(signer: beto);
+    await expectLater(repo.roster('h', 'acme'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.verification)));
+  });
+
+  test('registerDevice sends the public key, never more', () async {
+    d.answer('team_device_add', {'kid': meInfo.kid, 'state': 'pending'});
+    expect(await repo.registerDevice('h', 'acme', name: 'Pixel'), isFalse);
+    expect(d.lastArgs('team_device_add'), {'team': 'acme', 'pub': meInfo.pub, 'name': 'Pixel', 'hw': false, 'level': 'software'});
+  });
+
+  test('admit: roster N+1 verifies against N and carries the new member and device', () async {
+    final ipad = (await tm.SoftwareDeviceKey(privateScalar: scalar(13)).current())!;
+    d.on('team_roster_propose', (c) => c.ok({'version': c.args['statement'] is Map ? (c.args['statement'] as Map)['version'] : 0}));
+    final v = await repo.admit(
+      'h',
+      'acme',
+      members: [TeamAdmission(PendingTeamMember(user: 'carla', display: 'Carla', hostKey: hostKey(3), hostLabel: 'carla-mac'), role: TeamRole.observer, areas: const ['docs'])],
+      devices: [PendingTeamDevice(user: 'beto', kid: ipad.kid, pub: ipad.pub, name: 'iPad', hw: true, level: 'se')],
+    );
+    expect(v, 2);
+    final args = d.lastArgs('team_roster_propose');
+    final next = tm.SignedStatement<tm.RosterStatement>.fromJson((args['statement'] as Map).cast<String, Object?>(), tm.RosterStatement.fromJson);
+    final nextBody = tm.b64urlDecode(args['body'] as String);
+    final prev = tm.checkRosterBody(head, bodyBytes);
+    final verified = tm.verifyRosterUpdate(prev, next, nextBody);
+    expect((verified.version, next.statement.prev, next.statement.issuedAt), (2, prev.hash, '2026-12-02T10:30:00Z'));
+    final carla = verified.body.members.firstWhere((m) => m.user == 'carla');
+    expect((carla.role, carla.display, carla.hosts.single.label), ('observer', 'Carla', 'carla-mac'));
+    expect(carla.areas, ['docs']);
+    final betoDevices = verified.body.members.firstWhere((m) => m.user == 'beto').devices;
+    expect([for (final x in betoDevices) x.kid], [betoInfo.kid, ipad.kid]);
+    expect(betoDevices.last.admin, isFalse);
+  });
+
+  test('admit: refused when this device is not an admin device', () async {
+    await serveRoster(meAdmin: false);
+    // The roster itself must still be signed by an admin: sign with a
+    // throwaway admin to isolate the check.
+    final admin = tm.SoftwareDeviceKey(privateScalar: scalar(11));
+    final ai = (await admin.current())!;
+    final b = body(meAdmin: false);
+    (b['members'] as List).add({
+      'user': 'root',
+      'role': 'admin',
+      'hosts': <Object?>[],
+      'devices': [
+        {'kid': ai.kid, 'pub': ai.pub, 'name': 'x', 'hw': false, 'admin': true},
+      ],
+    });
+    bodyBytes = Uint8List.fromList(utf8.encode(jsonEncode(b)));
+    head = await tm.signStatement(admin, tm.RosterStatement(team: 'acme', version: 1, prev: '-', body: tm.sha256Hex(bodyBytes), issuedAt: '2026-12-02T09:00:00Z'));
+    d.answer('team_members', {'version': 1, 'statement': head.toJson(), 'body': tm.b64urlEncode(bodyBytes)});
+    await expectLater(
+      repo.admit('h', 'acme', members: const [TeamAdmission(PendingTeamMember(user: 'carla'))]),
+      throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)),
+    );
+    expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
+  });
+
+  test('admit: a pending device whose kid is not its key is refused', () async {
+    final ipad = (await tm.SoftwareDeviceKey(privateScalar: scalar(13)).current())!;
+    await expectLater(
+      repo.admit('h', 'acme', devices: [PendingTeamDevice(user: 'beto', kid: betoInfo.kid, pub: ipad.pub)]),
+      throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.verification)),
+    );
+    expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
+  });
+
+  test('createGenesis: version 1 with this user admin, the host key and this device', () async {
+    d.answer('team_status', {
+      'teams': [
+        {'team': 'acme', 'user': 'jose', 'state': 'pending', 'roster_version': 0, 'host_key': hostKey(5), 'host_label': 'portatil'},
+      ],
+    });
+    d.on('team_roster_propose', (c) => c.ok({'version': 1}));
+    expect(await repo.createGenesis('h', 'acme', name: 'Acme backend', display: 'José', deviceName: 'Pixel'), 1);
+    final a = d.lastArgs('team_roster_propose');
+    final signed = tm.SignedStatement<tm.RosterStatement>.fromJson((a['statement'] as Map).cast<String, Object?>(), tm.RosterStatement.fromJson);
+    final g = tm.verifyRosterGenesis(signed, tm.b64urlDecode(a['body'] as String));
+    final jose = g.body.members.single;
+    expect((g.body.name, jose.user, jose.display, jose.role, jose.hosts.single.key, jose.hosts.single.label), ('Acme backend', 'jose', 'José', 'admin', hostKey(5), 'portatil'));
+    expect((jose.devices.single.kid, jose.devices.single.admin, jose.devices.single.name), (meInfo.kid, true, 'Pixel'));
+    expect((signed.statement.prev, signed.statement.issuedAt), ('-', '2026-12-02T10:30:00Z'));
+  });
+
+  test('createGenesis: refused with a roster already, or without the host key', () async {
+    await expectLater(repo.createGenesis('h', 'acme', deviceName: 'x'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.invalid)));
+    d.answer('team_status', {
+      'teams': [
+        {'team': 'acme', 'user': 'jose', 'state': 'pending', 'roster_version': 0},
+      ],
+    });
+    await expectLater(repo.createGenesis('h', 'acme', deviceName: 'x'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.unavailable)));
+    expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
+  });
+
+  test('answer: signs a review over the shown ask', () async {
+    d.answer('team_ask_answer', {'state': 'pending_owner'});
+    final ask = askFor();
+    await repo.answer('h', ask, ReviewDecision.changes, 'Only after 20:00');
+    final a = d.lastArgs('team_ask_answer');
+    expect((a['team'], a['ask'], a['text']), ('acme', 'a17', 'Only after 20:00'));
+    final signed = tm.SignedStatement<tm.ReviewStatement>.fromJson((a['review'] as Map).cast<String, Object?>(), tm.ReviewStatement.fromJson);
+    final st = signed.statement;
+    expect((st.qhash, st.reviewer, st.decision, st.text, st.at, st.expires), (ask.qhash, 'jose', 'changes', tm.textHash('Only after 20:00'), '2026-12-02T10:30:00Z', ask.expires));
+    signed.verify((kid) => kid == meInfo.kid ? meInfo.spki : throw tm.TeamUnknownKidException(kid));
+  });
+
+  test('answer: a question that differs from its hash signs nothing', () async {
+    final good = askFor();
+    final shown = askFor(question: 'Something else');
+    final tampered = TeamAsk(
+      team: shown.team,
+      ask: shown.ask,
+      fromUser: shown.fromUser,
+      fromSession: shown.fromSession,
+      to: shown.to,
+      reviewers: shown.reviewers,
+      question: shown.question,
+      options: shown.options,
+      task: shown.task,
+      created: shown.created,
+      expires: shown.expires,
+      qhash: good.qhash,
+    );
+    await expectLater(repo.answer('h', tampered, ReviewDecision.approve, ''), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.verification)));
+    await expectLater(repo.answer('h', askFor(reviewers: ['ana']), ReviewDecision.approve, ''), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)));
+    expect(d.requests.where((r) => r['op'] == 'team_ask_answer'), isEmpty);
+  });
+
+  Future<TeamAskReview> betoReview(TeamAsk ask, {String text = 'Fine by me'}) async {
+    final st = tm.ReviewStatement(team: 'acme', ask: ask.ask, qhash: ask.qhash, reviewer: 'beto', decision: 'approve', text: tm.textHash(text), at: '2026-12-02T10:20:00Z', expires: ask.expires);
+    final s = await tm.signStatement(beto, st);
+    return TeamAskReview(reviewer: 'beto', decision: ReviewDecision.approve, text: text, textHash: st.text, at: st.at, expires: st.expires, kid: s.kid, sig: s.sig);
+  }
+
+  test('confirm: checks the reviewer signature and signs over the review hash', () async {
+    d.answer('team_ask_confirm', {'state': 'confirmed'});
+    final base = askFor(from: 'jose/claude@agentd', reviewers: const ['beto']);
+    final review = await betoReview(base);
+    final ask = askFor(from: 'jose/claude@agentd', reviewers: const ['beto'], review: review);
+    await repo.confirm('h', ask, approve: true, instruction: 'Do it tonight');
+    final a = d.lastArgs('team_ask_confirm');
+    expect(a['text'], 'Do it tonight');
+    final signed = tm.SignedStatement<tm.ConfirmStatement>.fromJson((a['confirm'] as Map).cast<String, Object?>(), tm.ConfirmStatement.fromJson);
+    final reviewSt = tm.ReviewStatement(team: 'acme', ask: 'a17', qhash: ask.qhash, reviewer: 'beto', decision: 'approve', text: review.textHash, at: review.at, expires: review.expires);
+    expect((signed.statement.owner, signed.statement.decision, signed.statement.review, signed.statement.text), ('jose', 'confirm', reviewSt.sha256Hex(), tm.textHash('Do it tonight')));
+    signed.verify((kid) => meInfo.spki);
+  });
+
+  test('confirm: a forged or altered review is refused before signing', () async {
+    final base = askFor(from: 'jose/claude@agentd', reviewers: const ['beto']);
+    final review = await betoReview(base);
+    final altered = TeamAskReview(reviewer: 'beto', decision: ReviewDecision.approve, text: 'Something else', textHash: review.textHash, at: review.at, expires: review.expires, kid: review.kid, sig: review.sig);
+    final flipped = TeamAskReview(reviewer: 'beto', decision: ReviewDecision.reject, text: review.text, textHash: review.textHash, at: review.at, expires: review.expires, kid: review.kid, sig: review.sig);
+    for (final r in [altered, flipped]) {
+      await expectLater(
+        repo.confirm('h', askFor(from: 'jose/claude@agentd', reviewers: const ['beto'], review: r), approve: true),
+        throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.verification)),
+      );
+    }
+    // Not the owner of the asking agent.
+    final foreign = await betoReview(askFor(reviewers: const ['beto']));
+    await expectLater(
+      repo.confirm('h', askFor(reviewers: const ['beto'], review: foreign), approve: true),
+      throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)),
+    );
+    expect(d.requests.where((r) => r['op'] == 'team_ask_confirm'), isEmpty);
+  });
+
+  test('confirm: owner_first pre-approval signs review "-" over the bare question', () async {
+    d.answer('team_ask_confirm', {'state': 'pending_reviewer'});
+    final base = askFor(from: 'jose/claude@agentd', reviewers: const ['beto']);
+    final pre = TeamAsk(
+      team: base.team,
+      ask: base.ask,
+      fromUser: base.fromUser,
+      fromSession: base.fromSession,
+      to: base.to,
+      reviewers: base.reviewers,
+      question: base.question,
+      options: base.options,
+      task: base.task,
+      created: base.created,
+      expires: base.expires,
+      qhash: base.qhash,
+      state: TeamAskState.pendingOwnerPre,
+    );
+    await repo.confirm('h', pre, approve: false, instruction: '');
+    final signed = tm.SignedStatement<tm.ConfirmStatement>.fromJson((d.lastArgs('team_ask_confirm')['confirm'] as Map).cast<String, Object?>(), tm.ConfirmStatement.fromJson);
+    expect((signed.statement.review, signed.statement.decision, signed.statement.text, signed.statement.qhash), ('-', 'reject', tm.textHash(''), base.qhash));
+    expect(d.lastArgs('team_ask_confirm').containsKey('text'), isFalse);
+    signed.verify((kid) => meInfo.spki);
+  });
+
+  test('forceRelease signs a force_release statement', () async {
+    d.answer('team_lease_force', null);
+    await repo.forceRelease('h', 'acme', const TeamLease(resource: 'staging-db', lease: 'l9'));
+    final a = d.lastArgs('team_lease_force');
+    final signed = tm.SignedStatement<tm.ForceReleaseStatement>.fromJson((a['statement'] as Map).cast<String, Object?>(), tm.ForceReleaseStatement.fromJson);
+    expect((signed.statement.resource, signed.statement.lease, signed.statement.by, signed.statement.at), ('staging-db', 'l9', 'jose', '2026-12-02T10:30:00Z'));
+    signed.verify((kid) => meInfo.spki);
+  });
+
+  test('join: channels the daemon would keep after a merge are left', () async {
+    d.answer('team_roster', {
+      'team': 'acme',
+      'name': 'claude@api',
+      'channels': ['backend', 'releases'],
+      'caps': ['post'],
+    });
+    d.on('team_join', (c) => c.ok({'name': 'claude@api', 'team': 'acme', 'channels': ['backend', 'releases', 'ops'], 'caps': c.args['caps'], 'delivery': 'all', 'outbound': 'auto'}));
+    d.answer('team_leave', {'name': 'claude@api', 'team': 'acme', 'channels': ['backend', 'ops']});
+    final j = await repo.join('h', const TeamJoin(session: 'claude@api', team: 'acme', channels: ['backend', 'ops'], caps: ['post', 'ask'], delivery: 'all'));
+    expect(d.lastArgs('team_leave'), {
+      'name': 'claude@api',
+      'team': 'acme',
+      'channels': ['releases'],
+    });
+    expect(j.channels, ['backend', 'ops']);
+    expect(j.caps, ['post', 'ask']);
+  });
+
+  test('join: a session not joined yet sends no leave', () async {
+    d.on('team_roster', (c) => c.ok({'team': 'acme', 'user': 'jose', 'members': <Object?>[]}));
+    d.on('team_join', (c) => c.ok({'name': 's', 'team': 'acme', 'channels': c.args['channels'], 'caps': c.args['caps']}));
+    final j = await repo.join('h', const TeamJoin(session: 's', team: 'acme', channels: ['backend'], caps: ['post']));
+    expect(j.channels, ['backend']);
+    expect(d.requests.where((r) => r['op'] == 'team_leave'), isEmpty);
+  });
+
+  test('daemon errors map to TeamFailure', () async {
+    d.on('team_board', (c) => c.fail('admin only', code: 'forbidden'));
+    await expectLater(repo.board('h', 'acme'), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)));
+    d.on('team_outbox_review', (c) => c.fail('no such item', code: 'not_found'));
+    await expectLater(repo.reviewOutbox('h', 9, approve: true), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.notFound)));
+    expect(d.lastArgs('team_outbox_review'), {'id': 9, 'action': 'approve'});
+  });
+
+  test('events: team.* bus events become TeamEvents', () async {
+    d.on('subscribe', (c) {
+      c.ok({'epoch': 'e1', 'seq': 0});
+      c.line({'seq': 1, 'epoch': 'e1', 'time': '2026-12-02T10:00:00Z', 'kind': 'team.ask', 'data': {'team': 'acme', 'ask': 'a17', 'state': 'pending_owner', 'role': 'owner'}});
+    });
+    final e = await repo.events('h').first.timeout(const Duration(seconds: 2));
+    expect((e.hostId, e.kind, e.team, e.ask), ('h', 'ask', 'acme', 'a17'));
+    expect(d.lastArgs('subscribe')['kinds'], teamEventKinds);
+  });
+}

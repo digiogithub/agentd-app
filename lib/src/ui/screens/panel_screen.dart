@@ -16,6 +16,7 @@ import 'panel_agent_screen.dart';
 import 'panel_backlog.dart';
 import 'panel_sheets.dart';
 import 'session_screen.dart';
+import 'team_screen.dart';
 
 class PanelScreen extends ConsumerStatefulWidget {
   const PanelScreen({super.key});
@@ -169,6 +170,15 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
       children.add(BacklogSection(board: b, hostName: hostOf(b.hostId)));
     }
 
+    // Team asks waiting for this user (to review or to confirm), one cheap
+    // read per online agentd host (teamWaitingProvider).
+    final teamWaiting = [
+      for (final h in online)
+        if (h.capabilities?.agentdSocket != null && (host == null || h.config.id == host))
+          for (final (t, n) in ref.watch(teamWaitingProvider(h.config.id)).value ?? const <(TeamStatus, int)>[])
+            if (n > 0) (h.config.id, t.team, n),
+    ];
+
     return SafeArea(
       bottom: false,
       child: Column(
@@ -197,6 +207,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
               ],
             ),
           ),
+          if (teamWaiting.isNotEmpty) _TeamBanner(entries: teamWaiting, hostName: (id) => names[id] ?? id),
           Expanded(
             child: children.isEmpty
                 ? (loading
@@ -439,6 +450,79 @@ class _AgentCard extends StatelessWidget {
           Text(line, style: AppFonts.inter(size: 13.5, height: 1.35, color: hasTasks ? AppColors.text : AppColors.secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
           if (hasTasks) ...[const SizedBox(height: 8), TaskProgressBar(progressOf(s))],
         ],
+      ),
+    );
+  }
+}
+
+/// "N validaciones de equipo pendientes": opens Equipo > Pendientes of the
+/// only team with asks waiting, or lets the user pick one.
+class _TeamBanner extends StatelessWidget {
+  const _TeamBanner({required this.entries, required this.hostName});
+  final List<(String, String, int)> entries;
+  final String Function(String) hostName;
+
+  void _open(BuildContext context, String hostId, String team) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: hostId, team: team)));
+
+  Future<void> _tap(BuildContext context) async {
+    if (entries.length == 1) return _open(context, entries.first.$1, entries.first.$2);
+    final picked = await showModalBottomSheet<(String, String)>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: 14),
+              for (final (h, t, n) in entries) ...[
+                SelectTile(
+                  key: ValueKey('panel-team-pick-$h-$t'),
+                  selected: false,
+                  minHeight: 48,
+                  onTap: () => Navigator.of(ctx).pop((h, t)),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('$t · ${hostName(h)}', style: AppFonts.inter(size: 14.5))),
+                      Text('$n', style: AppFonts.inter(size: 14, weight: FontWeight.w700, color: AppColors.waiting)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && context.mounted) _open(context, picked.$1, picked.$2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = entries.fold<int>(0, (a, e) => a + e.$3);
+    final label = total == 1 ? '1 validación de equipo pendiente' : '$total validaciones de equipo pendientes';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: AppCard(
+        key: const ValueKey('panel-team-banner'),
+        radius: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        color: AppColors.waitingBg,
+        borderColor: AppColors.waitingBorder,
+        semanticLabel: label,
+        onTap: () => _tap(context),
+        child: Row(
+          children: [
+            Icon(Icons.groups_outlined, size: 20, color: AppColors.waiting),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, style: AppFonts.inter(size: 14, weight: FontWeight.w600, color: AppColors.waiting))),
+            Icon(Icons.chevron_right, size: 18, color: AppColors.waiting),
+          ],
+        ),
       ),
     );
   }

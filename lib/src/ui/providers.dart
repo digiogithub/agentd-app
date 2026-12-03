@@ -8,6 +8,7 @@
 //     mailRepositoryProvider.overrideWithValue(data.mail),
 //     boardRepositoryProvider.overrideWithValue(data.board),
 //     devicesRepositoryProvider.overrideWithValue(data.devices),
+//     teamRepositoryProvider.overrideWithValue(data.team),
 //     provisionServiceProvider.overrideWithValue(data.provision),
 //     hostKeyPromptsProvider.overrideWithValue(data.hostKeyPrompts),
 //   ], child: const AgentdApp())
@@ -22,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/contracts.dart';
 import 'fakes/fake_repositories.dart';
+import 'fakes/fake_team_repository.dart';
 import 'screens/qr_scan_screen.dart';
 
 final hostsRepositoryProvider = Provider<HostsRepository>((ref) => FakeHostsRepository());
@@ -38,6 +40,124 @@ final appVersionProvider = FutureProvider<String>((ref) async => '');
 final boardRepositoryProvider = Provider<BoardRepository>((ref) => FakeBoardRepository());
 final provisionServiceProvider = Provider<ProvisionService>((ref) => FakeProvisionService());
 final devicesRepositoryProvider = Provider<DevicesRepository>((ref) => FakeDevicesRepository(ref.watch(hostsRepositoryProvider)));
+
+/// Team channels (agentd-hub) through each host's daemon.
+final teamRepositoryProvider = Provider<TeamRepository>((ref) => FakeTeamRepository());
+
+/// The teams a host's daemon is linked to (empty when none or unsupported).
+final teamStatusProvider = FutureProvider.autoDispose.family<List<TeamStatus>, String>(
+  (ref, hostId) async {
+    // Read again on team status/roster events.
+    final sub = ref.watch(teamRepositoryProvider).events(hostId).where((e) => e.kind == 'status' || e.kind == 'roster').listen((_) => ref.invalidateSelf());
+    ref.onDispose(sub.cancel);
+    return ref.watch(teamRepositoryProvider).status(hostId);
+  },
+  retry: (_, _) => null,
+);
+
+/// One team of one host: the key of the team providers.
+typedef TeamRef = ({String host, String team});
+
+/// Reads a team provider again on the `team.*` events of [kinds] for its
+/// host and team (events without a team count for every team).
+void _reReadOnTeamEvents(Ref ref, TeamRef k, Set<String> kinds) {
+  final sub = ref
+      .watch(teamRepositoryProvider)
+      .events(k.host)
+      .where((e) => kinds.contains(e.kind) && (e.team.isEmpty || e.team == k.team))
+      .listen((_) => ref.invalidateSelf());
+  ref.onDispose(sub.cancel);
+}
+
+/// The cross asks of a team as this user sees them, split by what they
+/// need: [review] (this user is a reviewer, the ask waits for the review),
+/// [owner] (this user's agent asked; the ask waits for this user's
+/// confirmation) and [closed] (confirmed, rejected, expired, cancelled),
+/// newest first.
+class TeamAskLists {
+  const TeamAskLists({this.review = const [], this.owner = const [], this.open = const [], this.closed = const []});
+
+  factory TeamAskLists.of({required List<TeamAsk> asReviewer, required List<TeamAsk> asOwner}) {
+    const closedStates = {TeamAskState.confirmed, TeamAskState.rejected, TeamAskState.expired, TeamAskState.cancelled, TeamAskState.verifyFailed};
+    final seen = <String>{};
+    final all = [
+      for (final a in [...asReviewer, ...asOwner])
+        if (seen.add(a.ask)) a,
+    ];
+    int newest(TeamAsk a, TeamAsk b) => b.created.compareTo(a.created);
+    return TeamAskLists(
+      review: [for (final a in asReviewer) if (a.state == TeamAskState.pendingReviewer) a]..sort(newest),
+      owner: [for (final a in asOwner) if (a.state == TeamAskState.pendingOwner || a.state == TeamAskState.pendingOwnerPre) a]..sort(newest),
+      open: [for (final a in asOwner) if (a.state == TeamAskState.pendingReviewer) a]..sort(newest),
+      closed: [for (final a in all) if (closedStates.contains(a.state)) a]..sort(newest),
+    );
+  }
+
+  final List<TeamAsk> review;
+  final List<TeamAsk> owner;
+
+  /// This user's agents' asks still waiting for their reviewer.
+  final List<TeamAsk> open;
+  final List<TeamAsk> closed;
+
+  /// Asks that wait for this user (to review or to confirm).
+  int get waiting => review.length + owner.length;
+}
+
+final teamAsksProvider = FutureProvider.autoDispose.family<TeamAskLists, TeamRef>((ref, k) async {
+  _reReadOnTeamEvents(ref, k, const {'ask'});
+  final repo = ref.watch(teamRepositoryProvider);
+  final r = await Future.wait([repo.asks(k.host, k.team, TeamAskRole.reviewer), repo.asks(k.host, k.team, TeamAskRole.owner)]);
+  return TeamAskLists.of(asReviewer: r[0], asOwner: r[1]);
+}, retry: (_, _) => null);
+
+/// The checked roster of a team.
+final teamRosterProvider = FutureProvider.autoDispose.family<TeamRoster, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'roster'});
+  return ref.watch(teamRepositoryProvider).roster(k.host, k.team);
+}, retry: (_, _) => null);
+
+/// Members and devices waiting for an admin (admins only).
+final teamPendingProvider = FutureProvider.autoDispose.family<TeamPending, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'roster', 'status'});
+  return ref.watch(teamRepositoryProvider).pending(k.host, k.team);
+}, retry: (_, _) => null);
+
+/// The team board (people, sessions, open asks, leases).
+final teamBoardProvider = FutureProvider.autoDispose.family<TeamBoard, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'board', 'ask', 'lease', 'roster'});
+  return ref.watch(teamRepositoryProvider).board(k.host, k.team);
+}, retry: (_, _) => null);
+
+/// Outgoing team messages of this host's sessions held for review.
+final teamOutboxProvider = FutureProvider.autoDispose.family<List<TeamOutboxItem>, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'outbox'});
+  return ref.watch(teamRepositoryProvider).outbox(k.host, team: k.team);
+}, retry: (_, _) => null);
+
+/// This app's device key (one per install).
+final teamDeviceKeyProvider = FutureProvider.autoDispose<DeviceKeyStatus>((ref) => ref.watch(teamRepositoryProvider).deviceKey(), retry: (_, _) => null);
+
+/// The teams of a host with how many asks wait for this user in each
+/// (Panel banner, Ajustes). Empty when the host has no team or the reads
+/// fail.
+final teamWaitingProvider = FutureProvider.autoDispose.family<List<(TeamStatus, int)>, String>((ref, hostId) async {
+  final List<TeamStatus> teams;
+  try {
+    teams = await ref.watch(teamStatusProvider(hostId).future);
+  } catch (_) {
+    return const [];
+  }
+  final out = <(TeamStatus, int)>[];
+  for (final t in teams) {
+    var n = 0;
+    try {
+      n = (await ref.watch(teamAsksProvider((host: hostId, team: t.team)).future)).waiting;
+    } catch (_) {}
+    out.add((t, n));
+  }
+  return out;
+}, retry: (_, _) => null);
 
 /// New host keys waiting for the user's decision (TOFU dialog, see app.dart).
 /// Android background connection + notifications (main.dart overrides it on

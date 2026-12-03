@@ -14,6 +14,7 @@ import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import 'chat_tab.dart';
 import 'mailbox_screen.dart';
+import 'team_join_sheet.dart';
 import 'terminal_tab.dart';
 
 enum SessionTab { chat, terminal }
@@ -36,6 +37,18 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Object? _viewError;
   StreamSubscription<SessionView>? _sub;
   final _composerFocus = FocusNode();
+
+  /// The membership set from the Equipo sheet, until the session info
+  /// carries it.
+  TeamJoinResult? _teamChange;
+
+  Future<void> _openTeam(AgentSession s, List<String> teams) async {
+    final current = _teamChange != null ? _teamChange!.join : s.team;
+    final r = await showTeamJoinSheet(context, session: s, teams: teams, current: current);
+    if (r == null || !mounted) return;
+    setState(() => _teamChange = r);
+    showToast(context, r.left ? 'La sesión salió del equipo' : 'Sesión unida a ${r.join?.team ?? 'el equipo'}');
+  }
 
   bool get _hasChat => widget.session.source == SessionSource.agentd;
 
@@ -95,6 +108,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final canOperate = cfg?.canOperate ?? true;
     final canAdmin = cfg?.canAdmin ?? true;
     final observe = _observe || !canOperate;
+    // Team channels: agentd sessions on hosts linked to a team.
+    final teams = _hasChat && canOperate ? [for (final t in ref.watch(teamStatusProvider(s.hostId)).value ?? const <TeamStatus>[]) t.team] : const <String>[];
     final subtitle = _tab == SessionTab.terminal
         ? [if (host.isNotEmpty) host, ?_size, if (observe) 'observando'].join(' · ')
         : [if (host.isNotEmpty) host, ?s.cwd, if (s.turn != null) 'turno ${s.turn}'].join(' · ');
@@ -146,6 +161,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                           onMailbox: _hasChat && canOperate
                               ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MailboxScreen(hostId: s.hostId, pushed: true)))
                               : null,
+                          onTeam: teams.isEmpty ? null : () => _openTeam(s, teams),
                           onTerminate: canAdmin ? () => _terminate(s) : null,
                         ),
                     ],
@@ -236,9 +252,10 @@ class _ModeToggle extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({this.onInterrupt, this.onMailbox, this.onTerminate});
+  const _MoreMenu({this.onInterrupt, this.onMailbox, this.onTeam, this.onTerminate});
   final VoidCallback? onInterrupt;
   final VoidCallback? onMailbox;
+  final VoidCallback? onTeam;
   final VoidCallback? onTerminate;
 
   @override
@@ -268,6 +285,17 @@ class _MoreMenu extends StatelessWidget {
                 onTap: () {
                   Navigator.pop(ctx);
                   onMailbox!();
+                },
+              ),
+            if (onTeam != null)
+              ListTile(
+                key: const ValueKey('session-team'),
+                leading: Icon(Icons.groups_outlined, color: AppColors.secondary),
+                title: Text('Equipo', style: AppFonts.inter(size: 15)),
+                subtitle: Text('Canales, permisos y entrega', style: AppText.caption),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onTeam!();
                 },
               ),
             ListTile(

@@ -45,6 +45,7 @@ Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? setti
       appVersionProvider.overrideWith((ref) => appVersion()),
       boardRepositoryProvider.overrideWithValue(data.board),
       devicesRepositoryProvider.overrideWithValue(data.devices),
+      teamRepositoryProvider.overrideWithValue(data.team),
       pushRepositoryProvider.overrideWithValue(data.push),
       if (Platform.isAndroid || Platform.isIOS) pushMessagingProvider.overrideWithValue(FirebasePushMessaging()),
       provisionServiceProvider.overrideWithValue(data.provision),

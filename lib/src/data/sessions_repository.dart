@@ -55,6 +55,7 @@ AgentSession _copy(
   updatedAt: DateTime.now(),
   pending: clearPending ? null : (pending ?? s.pending),
   detail: s.detail,
+  team: s.team,
 );
 
 class LiveSessionsRepository implements SessionsRepository {

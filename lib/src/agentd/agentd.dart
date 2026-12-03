@@ -8,4 +8,5 @@ export 'errors.dart';
 export 'events.dart';
 export 'frames.dart';
 export 'mapping.dart';
+export 'team_models.dart';
 export 'models.dart' hide jsonMap, jsonStr, jsonStrOrNull, jsonInt, jsonBool, jsonStrMap;

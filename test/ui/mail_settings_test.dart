@@ -133,6 +133,8 @@ void main() {
       await pumpUi(tester, const Scaffold(body: SettingsScreen()), height: 1100);
       await tester.scrollUntilVisible(find.text('Tipo de letra'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('14.5 pt'), findsOneWidget);
+      await tester.ensureVisible(find.bySemanticsLabel('Texto más grande'));
+      await tester.pump();
       await tester.tap(find.bySemanticsLabel('Texto más grande'));
       await tester.pump();
       expect(find.text('15.5 pt'), findsOneWidget);
@@ -164,6 +166,8 @@ void main() {
         ],
       );
       expect(find.text('Automático'), findsOneWidget);
+      await tester.ensureVisible(find.text('Idioma del dictado'));
+      await tester.pump();
       await tester.tap(find.text('Idioma del dictado'));
       await settle(tester);
       await tester.tap(find.text('English'));

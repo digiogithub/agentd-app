@@ -1,0 +1,492 @@
+// Team channels on the daemon socket (design `team-channels.md` §16.1): wire
+// mirrors of the `team_*` op results and the ops themselves, as an extension
+// of [AgentdClient]. Field names are the daemon's; args sent are exactly its
+// names (it rejects unknown fields). Parsers are tolerant: absent fields get
+// neutral defaults, and the shapes still in flux accept both forms.
+
+import '../core/contracts.dart';
+import 'client.dart';
+import 'mapping.dart' show toAgentTask;
+import 'models.dart';
+
+String _s(Object? v) => v is String ? v : '';
+int _i(Object? v) => v is num ? v.toInt() : (v is String ? int.tryParse(v) ?? 0 : 0);
+bool _b(Object? v) => v == true;
+List<Object?> _l(Object? v) => v is List ? v : const [];
+List<String> _sl(Object? v) => [for (final x in _l(v)) if (x is String) x];
+Json _m(Object? v) => jsonMap(v);
+DateTime? _t(Object? v) => v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
+
+TeamRole teamRole(String s) => switch (s) {
+  'admin' => TeamRole.admin,
+  'observer' => TeamRole.observer,
+  'guest' => TeamRole.guest,
+  _ => TeamRole.member,
+};
+
+TeamLinkState teamLinkState(String s) => switch (s) {
+  'online' => TeamLinkState.online,
+  'offline' => TeamLinkState.offline,
+  'connecting' => TeamLinkState.connecting,
+  'paused' => TeamLinkState.paused,
+  'pending' => TeamLinkState.pending,
+  _ => TeamLinkState.unknown,
+};
+
+TeamAskState teamAskState(String s) => switch (s) {
+  'pending_owner_pre' => TeamAskState.pendingOwnerPre,
+  'pending_reviewer' => TeamAskState.pendingReviewer,
+  'pending_owner' => TeamAskState.pendingOwner,
+  'confirmed' => TeamAskState.confirmed,
+  'rejected' => TeamAskState.rejected,
+  'expired' => TeamAskState.expired,
+  'verify_failed' => TeamAskState.verifyFailed,
+  'cancelled' => TeamAskState.cancelled,
+  _ => TeamAskState.unknown,
+};
+
+String teamAskStateWire(TeamAskState s) => switch (s) {
+  TeamAskState.pendingOwnerPre => 'pending_owner_pre',
+  TeamAskState.pendingReviewer => 'pending_reviewer',
+  TeamAskState.pendingOwner => 'pending_owner',
+  TeamAskState.confirmed => 'confirmed',
+  TeamAskState.rejected => 'rejected',
+  TeamAskState.expired => 'expired',
+  TeamAskState.verifyFailed => 'verify_failed',
+  TeamAskState.cancelled => 'cancelled',
+  TeamAskState.unknown => 'unknown',
+};
+
+/// One entry of `team_status`.
+class AgentdTeamStatus {
+  const AgentdTeamStatus({required this.team, this.user = '', this.role = '', this.state = '', this.rosterVersion = 0, this.hubRoute = '', this.members = 0, this.since, this.lastError, this.hostKey = '', this.hostLabel = ''});
+  factory AgentdTeamStatus.fromJson(Json j) => AgentdTeamStatus(
+    team: _s(j['team']),
+    user: _s(j['user']),
+    role: _s(j['role']),
+    state: _s(j['state']),
+    rosterVersion: _i(j['roster_version']),
+    hubRoute: _s(j['hub_route']),
+    members: _i(j['members']),
+    since: _t(j['since']),
+    lastError: jsonStrOrNull(j['last_error']),
+    hostKey: _s(j['host_key']),
+    hostLabel: _s(j['host_label']),
+  );
+  final String team;
+  final String user;
+  final String role;
+
+  /// online | offline | connecting | paused | pending
+  final String state;
+  final int rosterVersion;
+  final String hubRoute;
+  final int members;
+  final DateTime? since;
+  final String? lastError;
+  final String hostKey;
+  final String hostLabel;
+
+  TeamStatus toContract() => TeamStatus(
+    team: team,
+    user: user,
+    role: teamRole(role),
+    state: teamLinkState(state),
+    rosterVersion: rosterVersion,
+    members: members,
+    since: since,
+    lastError: lastError,
+    hostKey: hostKey,
+    hostLabel: hostLabel,
+  );
+}
+
+/// A signed statement as on the wire: the statement fields plus `kid` and
+/// `sig`. [fields] keeps every field except those two.
+class AgentdSigned {
+  const AgentdSigned({required this.fields, required this.kid, required this.sig});
+
+  /// Accepts the flat wire object (`{fields..., kid, sig}`) and the nested
+  /// form (`{statement: {fields...}, kid, sig}`).
+  factory AgentdSigned.fromJson(Json j) {
+    final nested = j['statement'];
+    final f = nested is Map ? Map<String, Object?>.of(_m(nested)) : Map<String, Object?>.of(j);
+    final kid = _s(j['kid']).isNotEmpty ? _s(j['kid']) : _s(f['kid']);
+    final sig = _s(j['sig']).isNotEmpty ? _s(j['sig']) : _s(f['sig']);
+    f
+      ..remove('kid')
+      ..remove('sig');
+    return AgentdSigned(fields: f, kid: kid, sig: sig);
+  }
+  final Json fields;
+  final String kid;
+  final String sig;
+
+  Json toJson() => {...fields, 'kid': kid, 'sig': sig};
+}
+
+/// `team_members`: the accepted roster head and its body.
+class AgentdTeamMembers {
+  const AgentdTeamMembers({required this.version, required this.statement, required this.body});
+  factory AgentdTeamMembers.fromJson(Json j) => AgentdTeamMembers(
+    version: _i(j['version']),
+    statement: AgentdSigned.fromJson(_m(j['statement'])),
+    body: _s(j['body']),
+  );
+  final int version;
+  final AgentdSigned statement;
+
+  /// The roster body: base64url (no padding) of its exact bytes.
+  final String body;
+}
+
+class AgentdTeamPending {
+  const AgentdTeamPending({this.members = const [], this.devices = const []});
+  factory AgentdTeamPending.fromJson(Json j) => AgentdTeamPending(
+    members: [
+      for (final x in _l(j['members']))
+        PendingTeamMember(
+          user: _s(_m(x)['user']),
+          display: _s(_m(x)['display']),
+          hostKey: _s(_m(x)['host_key']),
+          hostLabel: _s(_m(x)['host_label']),
+          requestedAt: _t(_m(x)['requested_at']),
+          requestedRole: _s(_m(x)['role']).isEmpty ? null : teamRole(_s(_m(x)['role'])),
+        ),
+    ],
+    devices: [
+      for (final x in _l(j['devices']))
+        PendingTeamDevice(
+          user: _s(_m(x)['user']),
+          kid: _s(_m(x)['kid']),
+          pub: _s(_m(x)['pub']),
+          name: _s(_m(x)['name']),
+          hw: _b(_m(x)['hw']),
+          level: _s(_m(x)['level']).isEmpty ? 'software' : _s(_m(x)['level']),
+          requestedAt: _t(_m(x)['requested_at']),
+        ),
+    ],
+  );
+  final List<PendingTeamMember> members;
+  final List<PendingTeamDevice> devices;
+}
+
+/// One entry of `team_asks`.
+class AgentdTeamAsk {
+  const AgentdTeamAsk({
+    required this.team,
+    required this.ask,
+    required this.fromUser,
+    required this.fromSession,
+    required this.to,
+    required this.question,
+    required this.created,
+    this.reviewers = const [],
+    this.options = const [],
+    this.task = '',
+    this.expires = '',
+    this.state = '',
+    this.qhash = '',
+    this.owner = '',
+    this.review,
+    this.reviewText = '',
+    this.confirm,
+    this.confirmText = '',
+  });
+
+  /// `from` is `{user, session}` (§16.1) or the statement string
+  /// `user/session` (hub `AskInfo`); review / confirm texts ride inside the
+  /// signed object (`text`) or beside it (`review_text`, `confirm_text`).
+  factory AgentdTeamAsk.fromJson(Json j) {
+    var fromUser = '';
+    var fromSession = '';
+    final from = j['from'];
+    if (from is Map) {
+      fromUser = _s(from['user']);
+      fromSession = _s(from['session']);
+    } else if (from is String) {
+      final i = from.indexOf('/');
+      fromUser = i < 0 ? from : from.substring(0, i);
+      fromSession = i < 0 ? '' : from.substring(i + 1);
+    }
+    final review = j['review'] is Map ? _m(j['review']) : null;
+    final confirm = j['confirm'] is Map ? _m(j['confirm']) : null;
+    return AgentdTeamAsk(
+      team: _s(j['team']),
+      ask: _s(j['ask']),
+      fromUser: fromUser,
+      fromSession: fromSession,
+      to: _s(j['to']),
+      reviewers: _sl(j['reviewers']),
+      question: _s(j['question']),
+      options: _sl(j['options']),
+      task: _s(j['task']),
+      created: _s(j['created']),
+      expires: _s(j['expires']),
+      state: _s(j['state']),
+      qhash: _s(j['qhash']),
+      owner: _s(j['owner']),
+      review: review == null ? null : AgentdSigned.fromJson(review),
+      reviewText: review != null && review['text'] is String && review['statement'] is Map ? _s(review['text']) : _s(j['review_text']),
+      confirm: confirm == null ? null : AgentdSigned.fromJson(confirm),
+      confirmText: confirm != null && confirm['text'] is String && confirm['statement'] is Map ? _s(confirm['text']) : _s(j['confirm_text']),
+    );
+  }
+
+  final String team;
+  final String ask;
+  final String fromUser;
+  final String fromSession;
+  final String to;
+  final List<String> reviewers;
+  final String question;
+  final List<String> options;
+  final String task;
+  final String created;
+  final String expires;
+  final String state;
+  final String qhash;
+  final String owner;
+  final AgentdSigned? review;
+  final String reviewText;
+  final AgentdSigned? confirm;
+  final String confirmText;
+
+  TeamAsk toContract() {
+    final r = review;
+    final c = confirm;
+    return TeamAsk(
+      team: team,
+      ask: ask,
+      fromUser: fromUser,
+      fromSession: fromSession,
+      to: to,
+      reviewers: reviewers,
+      question: question,
+      options: options,
+      task: task,
+      created: created,
+      expires: expires,
+      state: teamAskState(state),
+      qhash: qhash,
+      review: r == null
+          ? null
+          : TeamAskReview(
+              reviewer: _s(r.fields['reviewer']),
+              decision: switch (_s(r.fields['decision'])) {
+                'approve' => ReviewDecision.approve,
+                'reject' => ReviewDecision.reject,
+                _ => ReviewDecision.changes,
+              },
+              text: reviewText,
+              textHash: _s(r.fields['text']),
+              at: _s(r.fields['at']),
+              expires: _s(r.fields['expires']),
+              kid: r.kid,
+              sig: r.sig,
+            ),
+      confirm: c == null ? null : TeamAskConfirm(owner: _s(c.fields['owner']), confirmed: _s(c.fields['decision']) == 'confirm', text: confirmText),
+    );
+  }
+}
+
+/// A session's team membership (`team_join` result, `SessionInfo.team`).
+class AgentdTeamJoin {
+  const AgentdTeamJoin({required this.name, required this.team, this.channels = const [], this.caps = const [], this.delivery = '', this.outbound = ''});
+  factory AgentdTeamJoin.fromJson(Json j, {String name = ''}) => AgentdTeamJoin(
+    name: _s(j['name']).isEmpty ? name : _s(j['name']),
+    team: _s(j['team']),
+    channels: _sl(j['channels']),
+    caps: _sl(j['caps']),
+    delivery: _s(j['delivery']),
+    outbound: _s(j['outbound']),
+  );
+
+  /// `SessionInfo.team`: an object, or a list of them (the first is used).
+  static AgentdTeamJoin? fromSessionInfo(Object? v, String name) {
+    if (v is List && v.isNotEmpty) v = v.first;
+    if (v is! Map) return null;
+    final j = AgentdTeamJoin.fromJson(_m(v), name: name);
+    return j.team.isEmpty ? null : j;
+  }
+
+  final String name;
+  final String team;
+  final List<String> channels;
+  final List<String> caps;
+  final String delivery;
+  final String outbound;
+
+  TeamJoin toContract() => TeamJoin(
+    session: name,
+    team: team,
+    channels: channels,
+    caps: caps,
+    delivery: delivery.isEmpty ? 'mentions' : delivery,
+    outbound: outbound.isEmpty ? 'auto' : outbound,
+  );
+}
+
+AgentStatus _boardStatus(String s) => switch (s) {
+  'working' => AgentStatus.working,
+  'waiting' => AgentStatus.waiting,
+  'idle' => AgentStatus.idle,
+  'starting' => AgentStatus.starting,
+  'exited' => AgentStatus.exited,
+  _ => AgentStatus.unknown,
+};
+
+TeamLeaseHolder? _holder(Object? v) => v is Map ? TeamLeaseHolder(user: _s(v['user']), session: _s(v['session'])) : null;
+
+TeamLease teamLeaseFromJson(Json j) => TeamLease(
+  resource: _s(j['resource']),
+  lease: _s(j['lease']),
+  holder: _holder(j['holder']),
+  mode: _s(j['mode']),
+  token: _i(j['token']),
+  purpose: _s(j['purpose']),
+  expires: _t(j['expires']),
+  queue: [for (final q in _l(j['queue'])) ?_holder(q)],
+);
+
+/// `team_board` (hub board, §13).
+TeamBoard teamBoardFromJson(String team, Json j) => TeamBoard(
+  team: team,
+  digest: _s(j['digest']),
+  members: [
+    for (final m in _l(j['members']))
+      TeamBoardMember(
+        user: _s(_m(m)['user']),
+        display: _s(_m(m)['display']),
+        sessions: [
+          for (final s in _l(_m(m)['sessions']))
+            TeamBoardSession(
+              name: _s(_m(s)['name']),
+              status: _boardStatus(_s(_m(s)['status'])),
+              attention: _b(_m(s)['attention']),
+              turn: _i(_m(s)['turn']),
+              tasks: [for (final t in _l(_m(s)['tasks'])) toAgentTask(AgentdTask.fromJson(_m(t)))],
+            ),
+        ],
+      ),
+  ],
+  asks: [
+    for (final a in _l(j['asks']))
+      TeamBoardAsk(
+        ask: _s(_m(a)['ask']),
+        from: _s(_m(a)['from']),
+        to: _s(_m(a)['to']),
+        state: teamAskState(_s(_m(a)['state'])),
+        age: Duration(seconds: _i(_m(a)['age'])),
+      ),
+  ],
+  leases: [for (final l in _l(j['leases'])) teamLeaseFromJson(_m(l))],
+);
+
+TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
+  id: _i(j['id']),
+  session: _s(j['name']),
+  to: _s(j['to']),
+  subject: _s(j['subject']),
+  body: _s(j['body']),
+  createdAt: _t(j['created_at']),
+);
+
+/// Bus event kinds of team channels (humans only).
+const teamEventKinds = ['team.status', 'team.roster', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop'];
+
+/// The `team_*` ops (humans; relay owner devices with scope >= operate;
+/// admin-only ops also need the team role admin).
+extension AgentdTeamOps on AgentdClient {
+  Future<Json> _team(String op, Map<String, Object?> args) async => jsonMap(await call(op, args));
+
+  Future<List<AgentdTeamStatus>> teamStatus({String? team}) async {
+    final r = await _team('team_status', {'team': ?team});
+    return [for (final t in _l(r['teams'])) AgentdTeamStatus.fromJson(_m(t))];
+  }
+
+  Future<AgentdTeamMembers> teamMembers(String team) async => AgentdTeamMembers.fromJson(await _team('team_members', {'team': team}));
+
+  Future<AgentdTeamPending> teamPending(String team) async => AgentdTeamPending.fromJson(await _team('team_pending', {'team': team}));
+
+  /// Proposes roster [statement] (signed) with [body] (base64url of the
+  /// exact body bytes); answers the accepted version.
+  Future<int> teamRosterPropose(String team, {required Json statement, required String body}) async =>
+      _i((await _team('team_roster_propose', {'team': team, 'statement': statement, 'body': body}))['version']);
+
+  /// Registers a device key ([pub]: SPKI DER base64url); answers its kid and
+  /// state (pending | active).
+  Future<(String kid, String state)> teamDeviceAdd(String team, {required String pub, required String name, required bool hw, required String level}) async {
+    final r = await _team('team_device_add', {'team': team, 'pub': pub, 'name': name, 'hw': hw, 'level': level});
+    return (_s(r['kid']), _s(r['state']));
+  }
+
+  Future<AgentdTeamJoin> teamJoin({required String name, required String team, required List<String> channels, required List<String> caps, String? delivery, String? outbound}) async =>
+      AgentdTeamJoin.fromJson(
+        await _team('team_join', {'name': name, 'team': team, 'channels': channels, 'caps': caps, 'delivery': ?delivery, 'outbound': ?outbound}),
+        name: name,
+      );
+
+  /// `team_roster {name?}`: with [name], the session's membership (channels,
+  /// caps...) beside the team members; null when the session is not joined.
+  Future<AgentdTeamJoin?> teamSessionJoin(String name) async {
+    final r = await _team('team_roster', {'name': name});
+    final j = AgentdTeamJoin.fromJson(r, name: name);
+    return j.team.isEmpty || j.channels.isEmpty ? null : j;
+  }
+
+  Future<void> teamLeave({required String name, required String team, List<String>? channels}) => call('team_leave', {'name': name, 'team': team, 'channels': ?channels});
+
+  Future<List<AgentdTeamAsk>> teamAsks(String team, {required String role, List<String>? states}) async {
+    final r = await _team('team_asks', {'team': team, 'role': role, 'states': ?states});
+    return [for (final a in _l(r['asks'])) AgentdTeamAsk.fromJson(_m(a))];
+  }
+
+  Future<String> teamAskAnswer(String team, {required String ask, required Json review, required String text}) async =>
+      _s((await _team('team_ask_answer', {'team': team, 'ask': ask, 'review': review, 'text': text}))['state']);
+
+  Future<String> teamAskConfirm(String team, {required String ask, required Json confirm, String? text}) async =>
+      _s((await _team('team_ask_confirm', {'team': team, 'ask': ask, 'confirm': confirm, if (text != null && text.isNotEmpty) 'text': text}))['state']);
+
+  Future<String> teamAskForward(String team, {required String ask, required String to}) async =>
+      _s((await _team('team_ask_forward', {'team': team, 'ask': ask, 'to': to}))['ask']);
+
+  Future<Json> teamBoard(String team, {String? sinceDigest}) => _team('team_board', {'team': team, 'since_digest': ?sinceDigest});
+
+  Future<List<TeamOutboxItem>> teamOutbox({String? team}) async {
+    final r = await _team('team_outbox', {'team': ?team});
+    return [for (final x in _l(r['items'])) teamOutboxItemFromJson(_m(x))];
+  }
+
+  Future<void> teamOutboxReview(int id, {required String action}) => call('team_outbox_review', {'id': id, 'action': action});
+
+  /// `team_leases`: granted leases, then the queues (merged by resource).
+  Future<List<TeamLease>> teamLeases(String team) async {
+    final r = await _team('team_leases', {'team': team});
+    final leases = [for (final l in _l(r['leases'])) teamLeaseFromJson(_m(l))];
+    final queues = <String, List<TeamLeaseHolder>>{};
+    // Position 1 = next.
+    final raw = [for (final q in _l(r['queues'])) _m(q)]..sort((a, b) => _i(a['position']).compareTo(_i(b['position'])));
+    for (final m in raw) {
+      final h = _holder(m['holder']);
+      final list = queues.putIfAbsent(_s(m['resource']), () => []);
+      if (h != null) list.add(h);
+      for (final x in _l(m['queue'])) {
+        final hx = _holder(x);
+        if (hx != null) list.add(hx);
+      }
+    }
+    return [
+      for (final l in leases)
+        queues[l.resource] == null || l.queue.isNotEmpty
+            ? l
+            : TeamLease(resource: l.resource, lease: l.lease, holder: l.holder, mode: l.mode, token: l.token, purpose: l.purpose, expires: l.expires, queue: queues[l.resource]!),
+    ];
+  }
+
+  /// `team_pause` / `team_resume`: answers the team's status entry.
+  Future<AgentdTeamStatus> teamSetPaused(String team, {required bool paused}) async =>
+      AgentdTeamStatus.fromJson(await _team(paused ? 'team_pause' : 'team_resume', {'team': team}));
+
+  Future<void> teamLeaseForce(String team, {required Json statement}) => call('team_lease_force', {'team': team, 'statement': statement});
+}

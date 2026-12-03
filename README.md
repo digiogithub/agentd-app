@@ -191,3 +191,37 @@ device with the `admin` scope (not limited to some sessions) sees and revokes al
 other device sees only itself and may revoke only itself. Revoking the phone you are holding
 removes the host from the app (the dialog says so): pair it again with `agentd relay invite`.
 
+
+## Team channels: device key (M1)
+
+Each install has one team device key (ECDSA P-256, `es256`) that signs approvals, roster updates
+and join confirmations. It lives in the platform keystore and is never exported: Android Keystore
+(StrongBox when present, else the TEE), iOS Secure Enclave (a software keychain key on the
+simulator). No biometric prompt per signature in v1. The pure Dart core (`lib/src/team/`) builds
+the canonical statements, verifies signatures and the admin-signed roster chain, and is checked
+against agentd's Go test vectors (`test/team/testdata/statements.json`).
+
+## Equipos (team channels)
+
+When a host's agentd is linked to a team (`agentd team join`), the app shows it in Ajustes >
+**Equipo** (one row per team and host, with its link state and how many validations wait for you)
+and, when something waits, a banner on the Panel ("N validaciones de equipo pendientes"). A team
+push (`team_ask`, `team_confirm`) opens the same screen. **Equipo** has four tabs:
+
+- **Pendientes**: cross asks that need you. As a reviewer you read the whole question and answer
+  Aprobar / Rechazar / Pedir cambios with an optional comment; the answer is signed with this
+  device's key and the asking agent only sees it after its owner confirms. As the owner you see the
+  reviewer's decision and text (framed as another person's text) and Confirmar / Rechazar with an
+  optional instruction for the agent, or forward the ask to `@user` / `area:x`. With the team
+  policy `owner_first` you also approve your agent's question before reviewers see it. Closed asks
+  are listed collapsed.
+- **Tablero**: per person their sessions (status, task progress, blocked tasks), open asks, and
+  shared resources with their leases; stewards and admins can force a release (signed).
+- **Miembros**: the roster, this device's key and "Registrar este dispositivo" when it is not in
+  the roster yet; admins approve pending members (with a role and areas) and devices, which signs
+  the next roster version.
+- **Salida**: messages of sessions with outbound review, sent or dropped by you.
+
+In a session, Más acciones > **Equipo** joins the agent to the team: channels, permissions (post,
+direct messages, asks, resources, board; read is always on), what reaches it (mentions, digest,
+everything) and whether its messages leave directly or after your review.

@@ -8,6 +8,7 @@ import 'package:agentd_app/src/ui/panel_model.dart';
 import 'package:agentd_app/src/ui/screens/panel_agent_screen.dart';
 import 'package:agentd_app/src/ui/screens/panel_screen.dart';
 import 'package:agentd_app/src/ui/screens/session_screen.dart';
+import 'package:agentd_app/src/ui/screens/team_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -295,5 +296,38 @@ void main() {
     expect(find.byType(PanelAgentScreen), findsOneWidget);
     await _tap(tester, find.bySemanticsLabel('Abrir chat'));
     expect(find.byType(SessionScreen), findsOneWidget);
+  });
+
+  group('team banner', () {
+    testWidgets('team asks waiting for this user open Equipo > Pendientes', (tester) async {
+      await pumpUi(tester, _panel, height: 1500);
+      await settle(tester);
+      // a17 to review, a18 to confirm, a19 to pre-approve, on each of the
+      // two online agentd hosts (the fake team is the same on every host).
+      expect(find.text('6 validaciones de equipo pendientes'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('panel-team-banner')));
+      await _tap(tester, find.byKey(const ValueKey('panel-team-pick-estudio-acme')));
+      final screen = tester.widget<TeamScreen>(find.byType(TeamScreen));
+      expect((screen.hostId, screen.team, screen.initialTab), ('estudio', 'acme', TeamTab.pendientes));
+      expect(find.byKey(const ValueKey('ask-review-a17')), findsOneWidget);
+    });
+
+    testWidgets('one host filtered: the banner opens its team directly', (tester) async {
+      await pumpUi(tester, _panel, height: 1500);
+      await settle(tester);
+      await _tap(tester, find.byKey(const ValueKey('panel-host')));
+      await _tap(tester, find.text('vps-hetzner').last);
+      expect(find.text('3 validaciones de equipo pendientes'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('panel-team-banner')));
+      expect(tester.widget<TeamScreen>(find.byType(TeamScreen)).hostId, 'vps-hetzner');
+    });
+
+    testWidgets('no banner without a team', (tester) async {
+      final f = Fakes();
+      f.team.linked = false;
+      await pumpUi(tester, _panel, fakes: f, height: 1500);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('panel-team-banner')), findsNothing);
+    });
   });
 }

@@ -368,6 +368,7 @@ class AgentSession {
     this.updatedAt,
     this.pending,
     this.detail,
+    this.team,
   });
 
   final String hostId;
@@ -383,6 +384,9 @@ class AgentSession {
   final DateTime? updatedAt;
   final PendingInteraction? pending;
   final String? detail; // e.g. "3 panes"
+
+  /// The session's team membership (agentd team channels), null when none.
+  final TeamJoin? team;
 
   String get key => '$hostId/${source.name}/$name';
 }
@@ -934,35 +938,54 @@ abstract class DevicesRepository {
 /// What a tapped push notification points at (FCM data of the daemon's
 /// `[push]` tap, agentd 0.10.0 or later).
 class PushOpen {
-  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId});
+  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask});
 
   /// The saved host id the app gave at `push_register` (`host_ref`).
   final String hostId;
+
+  /// The session ('' for a team push).
   final String session;
 
-  /// `question`, `permission`, or one of the optional reasons (`waiting`,
-  /// `blocked`, `exited`, `turn_done`).
+  /// `question`, `permission`, one of the optional reasons (`waiting`,
+  /// `blocked`, `exited`, `turn_done`), or a team reason: `team_ask` (this
+  /// user reviews a cross ask) or `team_confirm` (this user's agent got an
+  /// answer to confirm).
   final String reason;
   final int? messageId;
+
+  /// Team pushes: the team and the ask id (never the question or answer).
+  final String? team;
+  final String? ask;
+
+  bool get isTeam => reason == 'team_ask' || reason == 'team_confirm';
 
   /// Reads the notification data; null when it is not an agentd push.
   static PushOpen? fromData(Map<String, Object?> data) {
     final host = data['host_ref'];
-    final session = data['session'];
-    if (data['v'] != '1' || host is! String || host.isEmpty || session is! String) return null;
+    if (data['v'] != '1' || host is! String || host.isEmpty) return null;
     final reason = data['reason'];
+    final r = reason is String ? reason : '';
+    final session = data['session'];
+    if (r == 'team_ask' || r == 'team_confirm') {
+      final team = data['team'];
+      final ask = data['ask'];
+      if (team is! String || team.isEmpty) return null;
+      return PushOpen(hostId: host, session: session is String ? session : '', reason: r, team: team, ask: ask is String && ask.isNotEmpty ? ask : null);
+    }
+    if (session is! String) return null;
     final id = data['message_id'];
-    return PushOpen(hostId: host, session: session, reason: reason is String ? reason : '', messageId: id is String ? int.tryParse(id) : (id is int ? id : null));
+    return PushOpen(hostId: host, session: session, reason: r, messageId: id is String ? int.tryParse(id) : (id is int ? id : null));
   }
 
   /// The session's key in the app ([AgentSession.key]).
   String get sessionKey => '$hostId/${SessionSource.agentd.name}/$session';
 
   @override
-  bool operator ==(Object other) => other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId;
+  bool operator ==(Object other) =>
+      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask;
 
   @override
-  int get hashCode => Object.hash(hostId, session, reason, messageId);
+  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask);
 }
 
 /// Push registrations of this device on the hosts' daemons (ops
@@ -1062,4 +1085,449 @@ class PowerControl {
   PowerControl([this.level = BatterySaver.low]);
   BatterySaver level;
   PowerTuning get tuning => PowerTuning.of(level);
+}
+
+// ---------------------------------------------------------------------------
+// Team channels (agentd >= team channels, design `team-channels.md` §16.1).
+// The app talks only to its own daemon (`team_*` ops); approvals and roster
+// updates are signed here with this app's device key (`lib/src/team/`).
+// ---------------------------------------------------------------------------
+
+/// State of a daemon's link to a team hub.
+enum TeamLinkState { online, offline, connecting, paused, pending, unknown }
+
+/// A member's role in a team roster.
+enum TeamRole { admin, member, observer, guest }
+
+/// One team a host's daemon is linked to (`team_status`).
+class TeamStatus {
+  const TeamStatus({
+    required this.team,
+    this.user = '',
+    this.role = TeamRole.member,
+    this.state = TeamLinkState.unknown,
+    this.rosterVersion = 0,
+    this.members = 0,
+    this.since,
+    this.lastError,
+    this.hostKey = '',
+    this.hostLabel = '',
+  });
+  final String team;
+
+  /// The daemon's team host key (X25519, base64url) and its default label:
+  /// what the genesis roster lists for this host ('' when not reported).
+  final String hostKey;
+  final String hostLabel;
+
+  /// Linked through the bootstrap invite with no roster yet: this user's app
+  /// creates the team by signing the genesis roster.
+  bool get needsGenesis => state == TeamLinkState.pending && rosterVersion == 0;
+
+  /// This host's user in the team.
+  final String user;
+  final TeamRole role;
+  final TeamLinkState state;
+  final int rosterVersion;
+  final int members;
+  final DateTime? since;
+  final String? lastError;
+
+  bool get isAdmin => role == TeamRole.admin;
+}
+
+/// A device key listed in the roster.
+class TeamDevice {
+  const TeamDevice({required this.kid, this.name = '', this.hw = false, this.level = 'software', this.admin = false, this.isThisDevice = false});
+  final String kid;
+  final String name;
+
+  /// Hardware-backed key (TEE, StrongBox, Secure Enclave).
+  final bool hw;
+
+  /// strongbox | tee | se | software (informative).
+  final String level;
+
+  /// May sign roster updates.
+  final bool admin;
+
+  /// The key of this app.
+  final bool isThisDevice;
+}
+
+class TeamMember {
+  const TeamMember({required this.user, this.display = '', this.role = TeamRole.member, this.areas = const [], this.devices = const [], this.hosts = const [], this.expires});
+  final String user;
+  final String display;
+  final TeamRole role;
+
+  /// Area globs this member validates (cross asks to `area:x`).
+  final List<String> areas;
+  final List<TeamDevice> devices;
+
+  /// Host labels of the member's daemons.
+  final List<String> hosts;
+  final DateTime? expires;
+
+  String get label => display.isEmpty ? user : display;
+}
+
+class TeamChannel {
+  const TeamChannel({required this.name, this.members = const [], this.post = const [], this.frozen = false});
+  final String name;
+  final List<String> members;
+  final List<String> post;
+  final bool frozen;
+}
+
+class TeamResource {
+  const TeamResource({required this.id, this.kind = '', this.mode = 'exclusive', this.maxLease = '', this.stewards = const []});
+  final String id;
+  final String kind;
+
+  /// exclusive | shared:N | rw
+  final String mode;
+  final String maxLease;
+  final List<String> stewards;
+}
+
+/// The accepted roster of a team, as this app read and checked it.
+class TeamRoster {
+  const TeamRoster({required this.team, required this.version, this.name = '', this.members = const [], this.channels = const [], this.resources = const [], this.askOutbound = 'direct', this.approvalsRequireHw = false});
+  final String team;
+  final int version;
+  final String name;
+  final List<TeamMember> members;
+  final List<TeamChannel> channels;
+  final List<TeamResource> resources;
+
+  /// direct | owner_first
+  final String askOutbound;
+  final bool approvalsRequireHw;
+
+  TeamMember? member(String user) => members.where((m) => m.user == user).firstOrNull;
+}
+
+/// A daemon that redeemed an invite and waits for an admin (`team_pending`).
+class PendingTeamMember {
+  const PendingTeamMember({required this.user, this.display = '', this.hostKey = '', this.hostLabel = '', this.requestedAt, this.requestedRole});
+  final String user;
+
+  /// The role the invite was made for (the admin may still change it).
+  final TeamRole? requestedRole;
+  final String display;
+  final String hostKey;
+  final String hostLabel;
+  final DateTime? requestedAt;
+}
+
+/// A device key registered by a member and waiting for an admin.
+class PendingTeamDevice {
+  const PendingTeamDevice({required this.user, required this.kid, this.pub = '', this.name = '', this.hw = false, this.level = 'software', this.requestedAt});
+  final String user;
+  final String kid;
+
+  /// SPKI DER, base64url.
+  final String pub;
+  final String name;
+  final bool hw;
+  final String level;
+  final DateTime? requestedAt;
+}
+
+class TeamPending {
+  const TeamPending({this.members = const [], this.devices = const []});
+  final List<PendingTeamMember> members;
+  final List<PendingTeamDevice> devices;
+  bool get isEmpty => members.isEmpty && devices.isEmpty;
+}
+
+/// A pending member to add in a roster update, with the role the admin gives.
+class TeamAdmission {
+  const TeamAdmission(this.member, {this.role = TeamRole.member, this.areas = const []});
+  final PendingTeamMember member;
+  final TeamRole role;
+  final List<String> areas;
+}
+
+enum TeamAskRole { reviewer, owner, agent }
+
+/// [verifyFailed]: the owner's daemon refused the hub's data (signatures,
+/// hashes) and told the agent nothing.
+enum TeamAskState { pendingOwnerPre, pendingReviewer, pendingOwner, confirmed, rejected, expired, cancelled, verifyFailed, unknown }
+
+enum ReviewDecision { approve, reject, changes }
+
+/// The reviewer's signed answer as the daemon holds it.
+class TeamAskReview {
+  const TeamAskReview({required this.reviewer, required this.decision, this.text = '', required this.textHash, required this.at, required this.expires, required this.kid, required this.sig});
+  final String reviewer;
+  final ReviewDecision decision;
+  final String text;
+
+  /// Raw statement fields (hex hash, team times) to rebuild the signed bytes.
+  final String textHash;
+  final String at;
+  final String expires;
+  final String kid;
+  final String sig;
+}
+
+/// The owner's signed decision.
+class TeamAskConfirm {
+  const TeamAskConfirm({required this.owner, required this.confirmed, this.text = ''});
+  final String owner;
+  final bool confirmed;
+  final String text;
+}
+
+/// A cross ask (`team_asks`): an agent asks a person of another user to
+/// validate; that person answers (review) and the agent's owner confirms.
+class TeamAsk {
+  const TeamAsk({
+    required this.team,
+    required this.ask,
+    required this.fromUser,
+    required this.fromSession,
+    required this.to,
+    required this.question,
+    required this.created,
+    required this.qhash,
+    this.reviewers = const [],
+    this.options = const [],
+    this.task = '',
+    this.expires = '',
+    this.state = TeamAskState.unknown,
+    this.review,
+    this.confirm,
+  });
+  final String team;
+  final String ask;
+  final String fromUser;
+  final String fromSession;
+
+  /// `@user` or `area:x`.
+  final String to;
+  final List<String> reviewers;
+  final String question;
+  final List<String> options;
+  final String task;
+
+  /// Raw team times (`2006-01-02T15:04:05Z`), kept as received: they are
+  /// part of the signed bytes.
+  final String created;
+  final String expires;
+  final TeamAskState state;
+  final String qhash;
+  final TeamAskReview? review;
+  final TeamAskConfirm? confirm;
+
+  DateTime? get createdAt => DateTime.tryParse(created);
+  DateTime? get expiresAt => DateTime.tryParse(expires);
+  String get from => '$fromUser/$fromSession';
+}
+
+/// A session's membership of a team (`team_join` / `SessionInfo.team`).
+class TeamJoin {
+  const TeamJoin({required this.session, required this.team, this.channels = const [], this.caps = const [], this.delivery = 'mentions', this.outbound = 'auto'});
+  final String session;
+  final String team;
+  final List<String> channels;
+
+  /// read | post | direct | ask | resources | board
+  final List<String> caps;
+
+  /// mentions | digest | all
+  final String delivery;
+
+  /// auto | review
+  final String outbound;
+}
+
+/// An outgoing team message held for the owner's review.
+class TeamOutboxItem {
+  const TeamOutboxItem({required this.id, required this.session, required this.to, this.subject = '', this.body = '', this.createdAt});
+  final int id;
+  final String session;
+  final String to;
+  final String subject;
+  final String body;
+  final DateTime? createdAt;
+}
+
+class TeamBoardSession {
+  const TeamBoardSession({required this.name, this.status = AgentStatus.unknown, this.attention = false, this.turn = 0, this.tasks = const []});
+  final String name;
+  final AgentStatus status;
+  final bool attention;
+  final int turn;
+  final List<AgentTask> tasks;
+
+  int count(TaskStatus s) => tasks.where((t) => t.status == s).length;
+}
+
+class TeamBoardMember {
+  const TeamBoardMember({required this.user, this.display = '', this.sessions = const []});
+  final String user;
+  final String display;
+  final List<TeamBoardSession> sessions;
+  String get label => display.isEmpty ? user : display;
+}
+
+class TeamBoardAsk {
+  const TeamBoardAsk({required this.ask, required this.from, required this.to, this.state = TeamAskState.unknown, this.age = Duration.zero});
+  final String ask;
+  final String from;
+  final String to;
+  final TeamAskState state;
+  final Duration age;
+}
+
+class TeamLeaseHolder {
+  const TeamLeaseHolder({required this.user, required this.session});
+  final String user;
+  final String session;
+  @override
+  String toString() => '$user/$session';
+}
+
+/// A granted lease on a shared resource.
+class TeamLease {
+  const TeamLease({required this.resource, this.lease = '', this.holder, this.mode = '', this.token = 0, this.purpose = '', this.expires, this.queue = const []});
+  final String resource;
+  final String lease;
+  final TeamLeaseHolder? holder;
+  final String mode;
+
+  /// Fencing token.
+  final int token;
+  final String purpose;
+  final DateTime? expires;
+
+  /// Who waits for the resource, in order.
+  final List<TeamLeaseHolder> queue;
+}
+
+class TeamBoard {
+  const TeamBoard({required this.team, this.members = const [], this.asks = const [], this.leases = const [], this.digest = ''});
+  final String team;
+  final List<TeamBoardMember> members;
+  final List<TeamBoardAsk> asks;
+  final List<TeamLease> leases;
+  final String digest;
+}
+
+/// This app's device key (one per install, shared by every host and team).
+class DeviceKeyStatus {
+  const DeviceKeyStatus({required this.kid, this.hw = false, this.level = 'software'});
+  final String kid;
+  final bool hw;
+  final String level;
+}
+
+enum TeamFailure {
+  /// This device may not do that (scope, not admin, a session caller).
+  forbidden,
+
+  /// No such team, ask, item or lease.
+  notFound,
+
+  /// Refused as invalid by the daemon or the hub (stale ask, bad args).
+  invalid,
+
+  /// A signature or a hash did not check out: nothing was signed or sent.
+  verification,
+
+  /// The device key is missing or the keystore refused.
+  deviceKey,
+
+  /// Offline host, no agentd, or a daemon without team channels.
+  unavailable,
+}
+
+class TeamException implements Exception {
+  const TeamException(this.failure, [this.message = '']);
+  final TeamFailure failure;
+  final String message;
+
+  @override
+  String toString() => 'TeamException(${failure.name}): $message';
+}
+
+/// A team change the daemon announced (bus events `team.*`): screens read
+/// their data again.
+class TeamEvent {
+  const TeamEvent({required this.hostId, required this.kind, this.team = '', this.ask});
+
+  /// status | roster | ask | outbox | board | lease
+  final String kind;
+  final String hostId;
+  final String team;
+  final String? ask;
+}
+
+/// Team channels over a host's daemon. Every method throws [TeamException].
+abstract class TeamRepository {
+  /// The teams [hostId]'s daemon is linked to (empty when none).
+  Future<List<TeamStatus>> status(String hostId);
+
+  /// `team.*` events of [hostId] while listened to.
+  Stream<TeamEvent> events(String hostId);
+
+  /// This app's device key, created on first use.
+  Future<DeviceKeyStatus> deviceKey();
+
+  /// The team's roster, checked (body hash and signature).
+  Future<TeamRoster> roster(String hostId, String team);
+
+  /// Registers this app's device key with the team (pending until an admin
+  /// signs a roster with it, or active when already listed).
+  Future<bool> registerDevice(String hostId, String team, {required String name});
+
+  /// Creates the team: signs roster version 1 with this user as admin, this
+  /// host's daemon and this app's device key (admin). Only for the daemon
+  /// that redeemed the bootstrap invite ([TeamStatus.needsGenesis]).
+  Future<int> createGenesis(String hostId, String team, {String name = '', String display = '', required String deviceName});
+
+  /// Members and devices waiting for an admin.
+  Future<TeamPending> pending(String hostId, String team);
+
+  /// Admin: signs and proposes the next roster version adding [members] and
+  /// [devices]. Returns the new version.
+  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const []});
+
+  Future<List<TeamAsk>> asks(String hostId, String team, TeamAskRole role, {List<TeamAskState>? states});
+
+  /// Reviewer: signs and sends the answer to [ask] as shown to the user
+  /// (refused when the shown question no longer matches its hash).
+  Future<void> answer(String hostId, TeamAsk ask, ReviewDecision decision, String text);
+
+  /// Owner: confirms or rejects the review of [ask], with an optional
+  /// instruction for the agent. Checks the reviewer's signature first.
+  Future<void> confirm(String hostId, TeamAsk ask, {required bool approve, String instruction = ''});
+
+  /// Owner: cancels [ask] and opens a new one to [to]; returns its id.
+  Future<String> forward(String hostId, TeamAsk ask, String to);
+
+  /// Joins [session] to a team (replaces its channels and caps).
+  Future<TeamJoin> join(String hostId, TeamJoin join);
+
+  /// Leaves [channels] of a team, or the whole team when null.
+  Future<void> leave(String hostId, {required String session, required String team, List<String>? channels});
+
+  Future<TeamBoard> board(String hostId, String team);
+
+  Future<List<TeamOutboxItem>> outbox(String hostId, {String? team});
+
+  /// Sends ([approve]) or drops an outgoing message held for review.
+  Future<void> reviewOutbox(String hostId, int id, {required bool approve});
+
+  Future<List<TeamLease>> leases(String hostId, String team);
+
+  /// Steward or admin: signs a force_release of [lease].
+  Future<void> forceRelease(String hostId, String team, TeamLease lease);
+
+  /// Drops the host's link to the hub (outgoing messages keep queuing), or
+  /// brings it back with [paused] false. Returns the new status.
+  Future<TeamStatus> setPaused(String hostId, String team, {required bool paused});
 }

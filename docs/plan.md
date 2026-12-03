@@ -439,3 +439,104 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
 - Not done: Assistant "send a message" by app name (needs App Actions / Play), CarPlay.
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.
 
+
+## Team channels (M1: device keys and signed statements)
+
+Contract: agentd `docs/design/team-channels.md` §4-§6 and §16.1; Go reference `internal/team`
+(`statement.go`, `keys.go`, `roster.go`). Vectors: `test/team/testdata/statements.json`, a copy of
+agentd `internal/team/testdata/statements.json` (re-copy it when agentd rewrites it).
+
+- `lib/src/team/` is pure Dart (no Flutter, no I/O; barrel `team.dart`): `codec.dart` (strict
+  base64url, hex SHA-256, `textHash`, statement times `2006-01-02T15:04:05Z` only, team durations),
+  `keys.dart` (`kidFromSpki`, canonical P-256 SPKI parse/build, `spkiFromX963`, strict DER,
+  `verifyEs256` with pointycastle), `statements.dart` (roster, review, confirm incl. the
+  owner_first pre-approval `review = "-"`, force_release, ask/qhash; `SignedStatement` = fields +
+  `kid` + `sig`), `roster.dart` (`RosterBody.parse` with every Go validation rule, `areaMatches`
+  = Go `path.Match` per segment, `verifyRosterGenesis`, `verifyRosterUpdate`, `RosterChain`,
+  `RosterUpdate` wire object), `device_key.dart` (`DeviceKeyPort`, `SoftwareDeviceKey`,
+  `signStatement`, which checks the platform's signature before returning it).
+- Statement bytes are rebuilt from the fields, never from JSON; every hash is over the statement
+  bytes only. Signatures are randomized in production: verification accepts any valid DER.
+- Errors are typed: `TeamFormatException`, `TeamKeyException`, `TeamSignatureException`,
+  `TeamUnknownKidException`, `RosterException(kind)` (one kind per Go roster error, so a fork is
+  told apart from a stale push).
+- Native key (`device_key_channel.dart`, channel `agentd/devicekey`: `current`, `ensure`, `sign`,
+  `delete`; errors `no_key`, `keystore`, `bad_args`): Android `devicekey/DeviceKeyChannel.kt`
+  (AndroidKeyStore alias `agentd_team_device_key_v1`, StrongBox with TEE fallback, level from
+  `KeyInfo`), iOS `Runner/DeviceKeyChannel.swift` (Secure Enclave, software keychain fallback,
+  SPKI = fixed prefix + X9.63 point). One key per install, no user-auth binding. The kid is
+  computed in Dart from the SPKI, never taken from the platform.
+- Divergences from Go, both only for hand-crafted input: roster JSON keys are matched exactly
+  (Go `encoding/json` also matches them case-insensitively), and a roster `version` above 2^63 is
+  refused.
+- Tests: `test/team/` (all vector cases, statement validation, keys and DER, roster chain and body
+  rules, area matching, `SoftwareDeviceKey`, `ChannelDeviceKey` against a mocked channel). The
+  native sides are checked by hand on devices.
+
+## Team channels: UI (M2/M3)
+
+Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only to `TeamRepository`
+(`core/contracts.dart`); the fake is `ui/fakes/fake_team_repository.dart`.
+
+- Providers (`ui/providers.dart`), keyed by `TeamRef = ({host, team})`: `teamAsksProvider`
+  (`TeamAskLists`: `review` = reviewer + `pendingReviewer`; `owner` = owner + `pendingOwner` or
+  `pendingOwnerPre`; `open` = own asks still with the reviewer; `closed`), `teamRosterProvider`,
+  `teamPendingProvider`, `teamBoardProvider`, `teamOutboxProvider`, `teamDeviceKeyProvider`, and
+  `teamWaitingProvider(hostId)` = `[(TeamStatus, waiting)]` for the Panel and Ajustes. Each one reads
+  again on the host's `team.*` events of its kinds (`ask`, `roster`, `board`, `lease`, `outbox`), so
+  screens need no own subscription; actions also invalidate after success or failure.
+- `screens/team_screen.dart`: `TeamScreen(hostId, team, initialTab)`, tabs Pendientes / Tablero /
+  Miembros / Salida (segmented control with counts), pull-to-refresh on each. Every signing action
+  (answer, confirm incl. owner pre-approval, admit, force release) goes through a confirmation
+  dialog that says it is signed with this device; failures map `TeamFailure` to Spanish
+  (`teamErrorText`; `verification` says nothing was signed or sent). Forward and drop also
+  confirm; Enviar does not. Relay devices without `canOperate` see everything read-only.
+- Owner pre-approval (`ask_outbound = owner_first`, state `pendingOwnerPre`): same owner card
+  without a review, "Aprobar envío" / "Rechazar" + optional note, calls the same `confirm`; no
+  forward there.
+- "Forzar liberación" shows for team admins (`TeamStatus.isAdmin`) and for the resource's
+  stewards (`roster.resources[].stewards` contains `TeamStatus.user`). The pending section of
+  Miembros shows for admins only. "Este dispositivo" = `TeamDevice.isThisDevice` or the kid of
+  `deviceKey()`; "Registrar este dispositivo" shows when that kid is in no member's devices.
+- `screens/team_join_sheet.dart`: from Sesión > Más acciones > Equipo (agentd sessions, hosts with
+  a team, `canOperate`). Form from `AgentSession.team` (or the last sheet result, kept by the
+  session screen until the session info carries it); defaults caps `post,board`, delivery
+  `mentions`, outbound `auto`; at least one channel to join; switch off + save = `leave` (whole
+  team). Several teams: a team selector on top.
+- Entry points: Ajustes > Equipo (one row per team of each online agentd host, value = pending
+  count or link state); Panel banner (sum over the online agentd hosts of the host filter; one
+  team opens directly, several open a picker); push `team_ask` / `team_confirm` pops to the shell
+  and pushes `TeamScreen(initialTab: pendientes)`.
+- Tests: `test/ui/team_screen_test.dart`, `team_join_sheet_test.dart`, the banner in
+  `panel_screen_test.dart`, team pushes in `push_ui_test.dart`. The fake's async calls use
+  microtasks (no zero timers), so screens that only watch team providers end tests without pending
+  timers.
+
+## Team channels: data layer, genesis and live checks
+
+- Wire: `agentd/team_models.dart` (`AgentdTeamOps` extension on `AgentdClient`, every `team_*` op of
+  design §16.1, tolerant parsers: `team_asks` passes the hub `AskInfo` through, `from` is
+  `user/session`, review/confirm texts are `review_text` / `confirm_text`). Test:
+  `test/agentd/team_test.dart`.
+- Real repository: `data/team_repository.dart` (`AgentdTeamRepository`, built in `AppData.create`
+  with `ChannelDeviceKey`). Before signing it checks what the user saw: the ask's qhash recomputed
+  from the shown fields, the reviewer's signature against the verified roster (owner confirm), a
+  pending device's kid recomputed from its key (admit). Owner pre-approval = confirm with
+  `review = "-"`. The roster the app reads is the head only (body hash + signed by an admin device
+  of that body); the daemon verifies the chain from the genesis.
+- `join` is exact: the daemon merges channels, so the repository reads `team_roster {name}` first
+  and leaves the channels the new state drops.
+- Genesis: a daemon that redeemed the hub's bootstrap invite reports `state = pending`,
+  `roster_version = 0` and its `host_key` / `host_label` (`TeamStatus.needsGenesis`). TeamScreen
+  then shows only "Crear el equipo": the app signs roster v1 with this user as admin, that host and
+  this device key as admin device, and a `#general` channel (decision: a team starts with one
+  channel for everyone).
+- Live checks against THROWAWAY daemons (never the user's daemon; skipped without their env):
+  `test/agentd/live_team_test.dart` (F1 + join + outbox drop), `live_team_ask_test.dart` (two
+  members, signed review + verified confirm, injection) and `live_team_m3_test.dart` (resource in
+  roster v2, lease seen on team_leases and the board, app-signed force release, outbox approve,
+  leave). All three passed against agentd snapshot 4 on 2026-12-03.
+- Follow-ups: lease escalation card (`team.lease` reasons deadlock / unanswered / refused /
+  eta_passed, `requested_by` / `answer` / `eta`), `team_notice` and message origin/channel in the
+  inbox, editing roster resources and channels from the app, a pause/resume button, iOS build and
+  on-device key checks (StrongBox / TEE / Secure Enclave).

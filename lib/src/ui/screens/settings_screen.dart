@@ -13,6 +13,7 @@ import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import '../widgets/dictation/dictation_providers.dart';
 import 'devices_screen.dart';
+import 'team_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -87,7 +88,7 @@ class SettingsScreen extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(child: Text(title, style: AppFonts.inter(size: 14.5))),
-              Text(value, style: AppFonts.inter(size: 12.5, color: AppColors.muted)),
+              Flexible(child: Text(value, overflow: TextOverflow.ellipsis, style: AppFonts.inter(size: 12.5, color: AppColors.muted))),
               const SizedBox(width: 10),
               Icon(Icons.chevron_right, size: 16, color: AppColors.muted),
             ],
@@ -95,6 +96,34 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+
+    // Team channels: one row per team of each agentd host (none: no section).
+    List<Widget> teamSection() {
+      final rows = [
+        for (final h in agentdHosts)
+          for (final (t, waiting) in ref.watch(teamWaitingProvider(h.config.id)).value ?? const <(TeamStatus, int)>[]) (h, t, waiting),
+      ];
+      if (rows.isEmpty) return const [];
+      return [
+        const SizedBox(height: 18),
+        const SectionLabel('Equipo'),
+        const SizedBox(height: 8),
+        group([
+          for (final (i, (h, t, waiting)) in rows.indexed)
+            KeyedSubtree(
+              key: ValueKey('team-host-${h.config.id}-${t.team}'),
+              child: link(
+                '${t.team} · ${h.config.name}',
+                waiting > 0 ? '$waiting pendientes' : teamLinkLabel(t.state),
+                () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: h.config.id, team: t.team))),
+                divider: i < rows.length - 1,
+              ),
+            ),
+        ]),
+        const SizedBox(height: 8),
+        Text('Validaciones, tablero, miembros y mensajes en revisión de los equipos de tus hosts.', style: AppText.caption),
+      ];
+    }
 
     return SafeArea(
       bottom: false,
@@ -229,6 +258,7 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text('Quién puede entrar en cada host por agentd-relay. Revocar corta el acceso hasta emparejar de nuevo.', style: AppText.caption),
                 ],
+                ...teamSection(),
                 const SizedBox(height: 18),
                 const SectionLabel('Dictado'),
                 const SizedBox(height: 8),

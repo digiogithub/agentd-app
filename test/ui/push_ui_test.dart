@@ -1,6 +1,6 @@
 // Push in the app: the token is registered on the fakes' agentd hosts, a
 // tapped permission push opens the session's chat, a question push the
-// Panel, and Ajustes > Notificaciones push turns it off.
+// Panel, a team push Equipo > Pendientes, and Ajustes > Notificaciones push turns it off.
 
 import 'dart:async';
 
@@ -10,6 +10,7 @@ import 'package:agentd_app/src/ui/app.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
 import 'package:agentd_app/src/ui/providers.dart';
 import 'package:agentd_app/src/ui/screens/session_screen.dart';
+import 'package:agentd_app/src/ui/screens/team_screen.dart';
 import 'package:agentd_app/src/ui/widgets/bottom_nav.dart';
 import 'package:agentd_app/src/ui/widgets/common.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,6 +79,28 @@ void main() {
     await settle(tester, frames: 20);
     expect(find.byType(SessionScreen), findsNothing);
     expect(_tab(tester), 0);
+  });
+
+  testWidgets('a team push opens Equipo > Pendientes of that team', (tester) async {
+    final (m, _) = await _pumpApp(tester);
+    // On top of an open session: back to the shell first.
+    m.taps.add(const PushOpen(hostId: 'estudio', session: 'claude@webapp', reason: 'permission'));
+    await settle(tester);
+    expect(find.byType(SessionScreen), findsOneWidget);
+
+    final p = PushOpen.fromData({'v': '1', 'host_ref': 'h1', 'reason': 'team_ask', 'team': 'acme', 'ask': 'a17'});
+    expect((p?.isTeam, p?.team, p?.ask, p?.session), (true, 'acme', 'a17', ''));
+    m.taps.add(p!);
+    await settle(tester, frames: 20);
+    expect(find.byType(SessionScreen), findsNothing);
+    final screen = tester.widget<TeamScreen>(find.byType(TeamScreen));
+    expect((screen.hostId, screen.team, screen.initialTab), ('h1', 'acme', TeamTab.pendientes));
+
+    // team_confirm too; a second push replaces the screen instead of stacking.
+    m.taps.add(PushOpen.fromData({'v': '1', 'host_ref': 'estudio', 'reason': 'team_confirm', 'team': 'acme', 'ask': 'a18'})!);
+    await settle(tester, frames: 20);
+    expect(find.byType(TeamScreen), findsOneWidget);
+    expect(tester.widget<TeamScreen>(find.byType(TeamScreen)).hostId, 'estudio');
   });
 
   testWidgets('Notificaciones push off unregisters every host', (tester) async {

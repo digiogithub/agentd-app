@@ -2,6 +2,8 @@
 // names in fromJson are the daemon's JSON names; absent fields (Go
 // `omitempty`) get neutral defaults.
 
+import 'team_models.dart';
+
 typedef Json = Map<String, Object?>;
 
 Json _map(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
@@ -160,6 +162,7 @@ class AgentdSessionInfo {
     this.programStatus,
     this.reported = false,
     this.tasks,
+    this.team,
   });
 
   factory AgentdSessionInfo.fromJson(Json j) => AgentdSessionInfo(
@@ -188,7 +191,11 @@ class AgentdSessionInfo {
     programStatus: j['program_status'] is Map ? AgentdProgramStatus.fromJson(_map(j['program_status'])) : null,
     reported: _bool(j['reported']),
     tasks: j['tasks'] is Map ? AgentdTaskSummary.fromJson(_map(j['tasks'])) : null,
+    team: AgentdTeamJoin.fromSessionInfo(j['team'], _str(j['name'])),
   );
+
+  /// Team membership (`SessionInfo.team`, team channels), null when none.
+  final AgentdTeamJoin? team;
 
   final String name;
 

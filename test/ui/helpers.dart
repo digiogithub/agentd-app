@@ -2,6 +2,7 @@
 // through ProviderScope overrides, no runtime font fetching.
 
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
+import 'package:agentd_app/src/ui/fakes/fake_team_repository.dart';
 import 'package:agentd_app/src/ui/providers.dart';
 import 'package:agentd_app/src/ui/theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -23,6 +24,7 @@ class Fakes {
   final FakeMailRepository mail;
   final FakeBoardRepository board;
   late final FakeDevicesRepository devices = FakeDevicesRepository(hosts);
+  final FakeTeamRepository team = FakeTeamRepository(now: DateTime.utc(2026, 12, 2, 12));
   final FakeProvisionService provision;
 
   List<Override> get overrides => [
@@ -31,6 +33,7 @@ class Fakes {
     mailRepositoryProvider.overrideWithValue(mail),
     boardRepositoryProvider.overrideWithValue(board),
     devicesRepositoryProvider.overrideWithValue(devices),
+    teamRepositoryProvider.overrideWithValue(team),
     provisionServiceProvider.overrideWithValue(provision),
   ];
 }
