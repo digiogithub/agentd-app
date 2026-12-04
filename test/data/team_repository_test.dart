@@ -423,6 +423,26 @@ void main() {
     expect(d.lastArgs('subscribe')['kinds'], teamEventKinds);
   });
 
+  test('events: a daemon that refuses a kind gets the subscription again without it', () async {
+    var n = 0;
+    d.on('subscribe', (c) {
+      n++;
+      final kinds = (c.args['kinds'] as List).cast<String>();
+      if (kinds.contains('team.group')) {
+        c.fail('subscribe: unknown kind "team.group"', code: 'invalid');
+        return;
+      }
+      c.ok({'epoch': 'e1', 'seq': 0});
+      c.line({'seq': 1, 'epoch': 'e1', 'time': '2026-12-02T10:00:00Z', 'kind': 'team.ask', 'data': {'team': 'acme', 'ask': 'a17'}});
+    });
+    final e = await repo.events('h').first.timeout(const Duration(seconds: 3));
+    expect((e.kind, e.ask), ('ask', 'a17'));
+    expect(d.lastArgs('subscribe')['kinds'], [for (final k in teamEventKinds) if (k != 'team.group') k]);
+    expect(n, 2);
+    expect(unknownEventKind('subscribe: subscribe: unknown kind "team.lease"'), 'team.lease');
+    expect(unknownEventKind('no such session'), isNull);
+  });
+
   test('events: team.lease carries lease, resource, state and reason', () async {
     d.on('subscribe', (c) {
       c.ok({'epoch': 'e1', 'seq': 0});

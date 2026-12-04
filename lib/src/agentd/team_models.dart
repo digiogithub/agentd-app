@@ -468,6 +468,10 @@ TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
 );
 
 /// Bus event kinds of team channels (humans only).
+/// The kind a daemon refused in `subscribe: unknown kind "X"`, null when
+/// [message] is another error.
+String? unknownEventKind(String message) => RegExp(r'unknown kind "([^"]+)"').firstMatch(message)?.group(1);
+
 const teamEventKinds = ['team.status', 'team.roster', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop', 'team.group'];
 
 /// The `team_*` ops (humans; relay owner devices with scope >= operate;

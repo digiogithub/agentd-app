@@ -64,18 +64,49 @@ class AgentdTeamRepository implements TeamRepository {
   Stream<TeamEvent> events(String hostId) async* {
     final c = await _clients.forHost(hostId);
     if (c == null) return;
-    yield* c
-        .subscribe(kinds: teamEventKinds)
-        .events
-        .where((e) => e.kind.startsWith('team.'))
-        .map((e) {
-          final d = e.data;
-          final team = d is Map && d['team'] is String ? d['team'] as String : '';
-          final ask = d is Map && d['ask'] is String ? d['ask'] as String : null;
-          String s(String k) => d is Map && d[k] is String ? d[k] as String : '';
-          return TeamEvent(hostId: hostId, kind: e.kind.substring(5), team: team, ask: ask, lease: s('lease'), resource: s('resource'), state: s('state'), reason: s('reason'));
-        })
-        .handleError((Object _) {});
+    yield* _teamEvents(c, hostId);
+  }
+
+  /// The `team.*` events of [c]. A daemon refuses a whole subscription that
+  /// names a kind it does not know (`unknown kind "team.group"`: agentd 0.15
+  /// and 0.16 have no groups, and 0.17.0/0.17.1 forgot to accept it), so a
+  /// refused kind is dropped and the subscription opened again with the rest.
+  /// Other errors are ignored (the subscription reconnects by itself).
+  static Stream<TeamEvent> _teamEvents(AgentdClient c, String hostId) {
+    final kinds = [...teamEventKinds];
+    StreamSubscription<AgentdEvent>? sub;
+    late final StreamController<TeamEvent> out;
+    void open() {
+      sub = c
+          .subscribe(kinds: kinds)
+          .events
+          .listen(
+            (e) {
+              if (e.kind.startsWith('team.')) out.add(_teamEvent(hostId, e));
+            },
+            onError: (Object err) {
+              final k = err is AgentdError && err.code == AgentdErrorCode.invalid ? unknownEventKind(err.message) : null;
+              if (k == null || !kinds.remove(k)) return;
+              sub?.cancel();
+              if (kinds.isEmpty) {
+                out.close();
+              } else {
+                open();
+              }
+            },
+          );
+    }
+
+    out = StreamController<TeamEvent>(onListen: open, onCancel: () => sub?.cancel());
+    return out.stream;
+  }
+
+  static TeamEvent _teamEvent(String hostId, AgentdEvent e) {
+    final d = e.data;
+    final team = d is Map && d['team'] is String ? d['team'] as String : '';
+    final ask = d is Map && d['ask'] is String ? d['ask'] as String : null;
+    String s(String k) => d is Map && d[k] is String ? d[k] as String : '';
+    return TeamEvent(hostId: hostId, kind: e.kind.substring(5), team: team, ask: ask, lease: s('lease'), resource: s('resource'), state: s('state'), reason: s('reason'));
   }
 
   @override

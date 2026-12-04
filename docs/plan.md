@@ -563,8 +563,18 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   `requested_at` / `escalated` / `escalated_at` (`TeamLease.requestedAt / escalation /
   escalatedAt`); `team_lease_respond {team, lease, name, answer, eta_minutes?}` by the owner for a
   local holder session (`TeamRepository.respondLease`; the card offers Liberar / Dar plazo /
-  Negarse when the lease is this user's and someone asked for it). Live check pending on the agentd
-  snapshot.
+  Negarse when the lease is this user's and someone asked for it). The daemon's `team.lease` also
+  carries `holder_user` / `by_user` (not used). Live check: `test/agentd/live_team_lease_test.dart`
+  (two sessions; request, holder refuses, escalated `refused` in the listing and on the bus, owner
+  answers eta then release from the app, the holder gets the "answered by owner" notice, the waiter
+  gets the lease; a foreign session is refused). Passed against agentd 7775751 on 2026-12-04, with
+  the M3, ask and groups live tests (`live_setup.sh` in the scratchpad now also starts bash2@live).
+- Team event subscription (1.18.0, 2026-12-04): a daemon refuses a whole `subscribe` that names a
+  kind it does not know, and agentd 0.17.0 / 0.17.1 do not accept their own `team.group`, so app
+  1.17.0 got no `team.*` live events from them (pull to refresh still worked). The repository now
+  drops a refused kind (`unknownEventKind` reads `unknown kind "X"`) and subscribes again with the
+  rest; this also covers 0.15 / 0.16 daemons without groups. The daemon fix (add `EvTeamGroup` to
+  its known kinds) was reported to agentd (#2750).
 
 ## Team groups (AGED-US-0075, design §18)
 
