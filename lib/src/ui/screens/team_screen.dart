@@ -401,6 +401,50 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     await _act('outbox-${it.id}', () => _repo.reviewOutbox(widget.hostId, it.id, approve: approve), ok: approve ? 'Mensaje enviado' : 'Mensaje descartado');
   }
 
+  /// The owner answers a request for a lease its session holds.
+  Future<void> _respondLease(TeamLease l, TeamLeaseAnswer answer) async {
+    int? minutes;
+    final who = l.requestedBy?.toString() ?? 'otra sesión';
+    final session = l.holder?.session ?? '';
+    if (answer == TeamLeaseAnswer.eta) {
+      minutes = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text('¿Cuándo lo liberará $session?', style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+          children: [
+            for (final m in const [15, 30, 60, 120])
+              SimpleDialogOption(
+                key: ValueKey('lease-eta-$m'),
+                onPressed: () => Navigator.pop(ctx, m),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(m < 60 ? 'En $m min' : 'En ${m ~/ 60} h', style: AppText.body),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (minutes == null || !mounted) return;
+    } else {
+      final release = answer == TeamLeaseAnswer.release;
+      final ok = await _confirmDialog(
+        title: release ? '¿Liberar ${l.resource}?' : '¿Negarse a liberar ${l.resource}?',
+        body: release
+            ? 'Respondes por $session: libera el recurso para $who. Se avisa a $session de que debe dejarlo en un estado seguro y dejar de usarlo.'
+            : 'Respondes por $session: se queda el recurso. Se avisa a $who, y al dueño de la petición y a los stewards del recurso.',
+        action: release ? 'Liberar' : 'Negarse',
+        danger: release,
+      );
+      if (!ok || !mounted) return;
+    }
+    final okText = switch (answer) {
+      TeamLeaseAnswer.release => '${l.resource}: respondido «liberar»',
+      TeamLeaseAnswer.eta => '${l.resource}: respondido «en $minutes min»',
+      _ => '${l.resource}: respondido «se niega»',
+    };
+    await _act('lease-${l.lease}', () => _repo.respondLease(widget.hostId, widget.team, l, answer, etaMinutes: minutes), ok: okText);
+  }
+
   Future<void> _forceRelease(TeamLease l) async {
     final ok = await _confirmDialog(
       title: '¿Forzar la liberación de ${l.resource}?',
@@ -916,6 +960,12 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     return 'Tus sesiones, las de tus grupos y las sin grupo de los canales que lees.';
   }
 
+  /// The owner answers for its own session when someone asked for the lease.
+  bool _canRespond(TeamLease l) {
+    final me = _status?.user;
+    return _canOperate && me != null && l.holder?.user == me && l.requestedBy != null && l.answer != TeamLeaseAnswer.release;
+  }
+
   bool _canForce(TeamLease l) {
     final st = _status;
     if (st == null) return false;
@@ -1091,9 +1141,44 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
           _meta([if (l.expires != null) 'caduca ${_until(l.expires)}', if (l.token > 0) 'token ${l.token}']),
           if (l.requestedBy != null) ...[
             const SizedBox(height: 4),
-            Text('Lo pide ${l.requestedBy}${answer.isEmpty ? '' : ' · $answer'}', style: AppFonts.inter(size: 13, color: AppColors.secondary)),
+            Text(
+              'Lo pide ${l.requestedBy}${l.requestedAt == null ? '' : ' ${relativeTime(l.requestedAt!)}'}${answer.isEmpty ? '' : ' · $answer'}',
+              style: AppFonts.inter(size: 13, color: AppColors.secondary),
+            ),
           ],
           if (l.queue.isNotEmpty) ...[const SizedBox(height: 4), Text('En cola: ${l.queue.join(', ')}', style: AppText.caption)],
+          if (_canRespond(l)) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AppButton(
+                  key: ValueKey('lease-respond-release-${l.lease}'),
+                  label: 'Liberar',
+                  radius: 10,
+                  fontSize: 13,
+                  onPressed: busy ? null : () => _respondLease(l, TeamLeaseAnswer.release),
+                ),
+                AppButton(
+                  key: ValueKey('lease-respond-eta-${l.lease}'),
+                  label: 'Dar plazo',
+                  style: AppButtonStyle.outline,
+                  radius: 10,
+                  fontSize: 13,
+                  onPressed: busy ? null : () => _respondLease(l, TeamLeaseAnswer.eta),
+                ),
+                AppButton(
+                  key: ValueKey('lease-respond-refuse-${l.lease}'),
+                  label: 'Negarse',
+                  style: AppButtonStyle.outline,
+                  radius: 10,
+                  fontSize: 13,
+                  onPressed: busy ? null : () => _respondLease(l, TeamLeaseAnswer.refuse),
+                ),
+              ],
+            ),
+          ],
           if (_canForce(l) && _canOperate) ...[
             const SizedBox(height: 10),
             Align(

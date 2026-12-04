@@ -988,7 +988,7 @@ abstract class DevicesRepository {
 /// What a tapped push notification points at (FCM data of the daemon's
 /// `[push]` tap, agentd 0.10.0 or later).
 class PushOpen {
-  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask, this.group, this.user});
+  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask, this.group, this.user, this.lease, this.resource, this.cause});
 
   /// The saved host id the app gave at `push_register` (`host_ref`).
   final String hostId;
@@ -1000,7 +1000,9 @@ class PushOpen {
   /// `blocked`, `exited`, `turn_done`), or a team reason: `team_ask` (this
   /// user reviews a cross ask) or `team_confirm` (this user's agent got an
   /// answer to confirm) or `team_group_request` (someone asks to join a
-  /// group this user approves).
+  /// group this user approves) or `team_lease` (a request for a lease held
+  /// by this user's session, or on a resource this user stewards, was
+  /// escalated).
   final String reason;
   final int? messageId;
 
@@ -1008,11 +1010,20 @@ class PushOpen {
   final String? team;
   final String? ask;
 
-  /// `team_group_request`: the group and the user asking to join it.
+  /// `team_group_request`: the group and the user asking to join it;
+  /// `team_lease`: [user] is the holder's owner.
   final String? group;
   final String? user;
 
-  bool get isTeam => reason == 'team_ask' || reason == 'team_confirm' || reason == 'team_group_request';
+  /// `team_lease`: the lease, its resource and why it was escalated
+  /// (deadlock | refused | unanswered | eta_passed).
+  final String? lease;
+  final String? resource;
+  final String? cause;
+
+  static const teamReasons = {'team_ask', 'team_confirm', 'team_group_request', 'team_lease'};
+
+  bool get isTeam => teamReasons.contains(reason);
 
   /// Reads the notification data; null when it is not an agentd push.
   static PushOpen? fromData(Map<String, Object?> data) {
@@ -1022,10 +1033,21 @@ class PushOpen {
     final r = reason is String ? reason : '';
     final session = data['session'];
     String? opt(String k) => data[k] is String && (data[k] as String).isNotEmpty ? data[k] as String : null;
-    if (r == 'team_ask' || r == 'team_confirm' || r == 'team_group_request') {
+    if (teamReasons.contains(r)) {
       final team = opt('team');
       if (team == null) return null;
-      return PushOpen(hostId: host, session: session is String ? session : '', reason: r, team: team, ask: opt('ask'), group: opt('group'), user: opt('user'));
+      return PushOpen(
+        hostId: host,
+        session: session is String ? session : '',
+        reason: r,
+        team: team,
+        ask: opt('ask'),
+        group: opt('group'),
+        user: opt('user'),
+        lease: opt('lease'),
+        resource: opt('resource'),
+        cause: opt('cause'),
+      );
     }
     if (session is! String) return null;
     final id = data['message_id'];
@@ -1037,10 +1059,10 @@ class PushOpen {
 
   @override
   bool operator ==(Object other) =>
-      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask && other.group == group && other.user == user;
+      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask && other.group == group && other.user == user && other.lease == lease && other.resource == resource && other.cause == cause;
 
   @override
-  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user);
+  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user, lease, resource, cause);
 }
 
 /// Push registrations of this device on the hosts' daemons (ops
@@ -1470,6 +1492,8 @@ class TeamLease {
     this.answer = TeamLeaseAnswer.none,
     this.eta,
     this.escalation = '',
+    this.requestedAt,
+    this.escalatedAt,
   });
   final String resource;
   final String lease;
@@ -1496,6 +1520,11 @@ class TeamLease {
   /// unanswered | eta_passed ('' = not escalated).
   final String escalation;
 
+  /// When the holder was asked to make room, and when the request was last
+  /// escalated (hub listing, agentd >= the lease escalation release).
+  final DateTime? requestedAt;
+  final DateTime? escalatedAt;
+
   TeamLease withQueue(List<TeamLeaseHolder> q) => TeamLease(
     resource: resource,
     lease: lease,
@@ -1509,6 +1538,8 @@ class TeamLease {
     answer: answer,
     eta: eta,
     escalation: escalation,
+    requestedAt: requestedAt,
+    escalatedAt: escalatedAt,
   );
 
   TeamLease withEscalation(String reason) => TeamLease(
@@ -1524,6 +1555,8 @@ class TeamLease {
     answer: answer,
     eta: eta,
     escalation: reason,
+    requestedAt: requestedAt,
+    escalatedAt: escalatedAt,
   );
 }
 
@@ -1792,6 +1825,11 @@ abstract class TeamRepository {
 
   /// Steward or admin: signs a force_release of [lease].
   Future<void> forceRelease(String hostId, String team, TeamLease lease);
+
+  /// The owner answers a request to give up [lease], held by one of this
+  /// host's sessions, on its behalf: release, eta (with [etaMinutes],
+  /// 1..1440) or refuse. The holder session is told what its owner answered.
+  Future<void> respondLease(String hostId, String team, TeamLease lease, TeamLeaseAnswer answer, {int? etaMinutes});
 
   /// Drops the host's link to the hub (outgoing messages keep queuing), or
   /// brings it back with [paused] false. Returns the new status.

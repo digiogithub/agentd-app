@@ -475,4 +475,19 @@ void main() {
     expect((o.isTeam, o.team, o.group, o.user, o.session, o.ask), (true, 'acme', 'ops', 'beto', '', null));
     expect(PushOpen.fromData({'v': '1', 'host_ref': 'h1', 'reason': 'team_group_request'}), isNull, reason: 'a team push needs the team');
   });
+
+  test('push team_lease carries the lease, resource and cause', () {
+    final o = PushOpen.fromData({'v': '1', 'host_ref': 'h1', 'reason': 'team_lease', 'team': 'acme', 'resource': 'ci-runner', 'lease': 'l12', 'cause': 'refused', 'user': 'jose', 'by': 'beto'})!;
+    expect((o.isTeam, o.team, o.lease, o.resource, o.cause, o.user, o.session), (true, 'acme', 'l12', 'ci-runner', 'refused', 'jose', ''));
+  });
+
+  test('team_lease_respond by the owner names the holder session', () async {
+    d.answer('team_lease_respond', null);
+    await c.teamLeaseRespond('acme', lease: 'l12', name: 'claude@agentd', answer: 'eta', etaMinutes: 30);
+    expect(d.lastArgs('team_lease_respond'), {'team': 'acme', 'lease': 'l12', 'name': 'claude@agentd', 'answer': 'eta', 'eta_minutes': 30});
+    await c.teamLeaseRespond('acme', lease: 'l12', name: 'claude@agentd', answer: 'refuse');
+    expect(d.lastArgs('team_lease_respond'), {'team': 'acme', 'lease': 'l12', 'name': 'claude@agentd', 'answer': 'refuse'});
+    final l = teamLeaseFromJson({'resource': 'x', 'requested_at': '2026-12-04T09:00:00Z', 'escalated': 'unanswered', 'escalated_at': '2026-12-04T09:10:00Z'});
+    expect((l.requestedAt, l.escalation, l.escalatedAt), (DateTime.utc(2026, 12, 4, 9), 'unanswered', DateTime.utc(2026, 12, 4, 9, 10)));
+  });
 }

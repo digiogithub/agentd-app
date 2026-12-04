@@ -206,7 +206,7 @@ against agentd's Go test vectors (`test/team/testdata/statements.json`).
 When a host's agentd is linked to a team (`agentd team join`), the app shows it in Ajustes >
 **Equipo** (one row per team and host, with its link state and how many validations wait for you)
 and, when something waits, a banner on the Panel ("N validaciones de equipo pendientes"). A team
-push (`team_ask`, `team_confirm`, `team_group_request`) opens the same screen. **Equipo** has five tabs:
+push (`team_ask`, `team_confirm`, `team_group_request`, `team_lease`) opens the same screen. **Equipo** has five tabs:
 
 - **Pendientes**: cross asks that need you. As a reviewer you read the whole question and answer
   Aprobar / Rechazar / Pedir cambios with an optional comment; the answer is signed with this
@@ -220,7 +220,9 @@ push (`team_ask`, `team_confirm`, `team_group_request`) opens the same screen. *
   shared resources with their leases; stewards and admins can force a release (signed). A lease
   shows who asked for it and the holder's answer (lo libera, lo liberará en N min, se niega, sin
   respuesta); when the request is escalated to the owner and the stewards (deadlock, refused,
-  unanswered, eta passed) the card is marked until the lease is granted again or ends.
+  unanswered, eta passed) the card is marked until the lease is granted again or ends. When the
+  lease is held by one of your sessions you answer for it: Liberar, Dar plazo (15 min to 2 h) or
+  Negarse; the session is told what you answered.
 - **Grupos**: the team's groups (from the roster or created by members). Join an open group, ask
   to join an approval group, leave a group or withdraw a request; owners and admins approve or deny
   join requests (counted on the tab and in Pendientes); "Crear grupo" with a name, display name and

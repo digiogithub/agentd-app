@@ -556,10 +556,15 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   `requested` with reason deadlock, refused, unanswered or eta_passed.
   `teamLeaseEscalationsProvider` keeps those per lease while the app runs (dropped when the lease is
   granted again or ends); the Tablero lease card shows the request, the answer and the escalation.
-  Pending agentd (proposal #2743, waiting for José's go): push reason `team_lease` (data `cause`,
-  `user`, `by`, tag `team/<team>/lease/<lease>`, resolved when the lease moves), hub `LeaseInfo`
-  `requested_at` / `escalated` / `escalated_at`, and `team_lease_respond` by the owner for a local
-  holder session (`name`).
+  agentd side agreed in #2743 and approved by José on 2026-12-04 (#2746), app side built against
+  it with fakes: push reason `team_lease` (opt-in in `[push] on`; data `team`, `resource`,
+  `lease`, `cause`, `user` = holder's owner, `by`; tag `team/<team>/lease/<lease>`, resolved when
+  the lease moves) opens Equipo > Tablero (`PushOpen.lease/resource/cause`); hub `LeaseInfo`
+  `requested_at` / `escalated` / `escalated_at` (`TeamLease.requestedAt / escalation /
+  escalatedAt`); `team_lease_respond {team, lease, name, answer, eta_minutes?}` by the owner for a
+  local holder session (`TeamRepository.respondLease`; the card offers Liberar / Dar plazo /
+  Negarse when the lease is this user's and someone asked for it). Live check pending on the agentd
+  snapshot.
 
 ## Team groups (AGED-US-0075, design §18)
 

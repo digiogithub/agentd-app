@@ -335,6 +335,22 @@ void main() {
     signed.verify((kid) => meInfo.spki);
   });
 
+  test('respondLease answers for the holder session; bad answers never reach the daemon', () async {
+    d.answer('team_lease_respond', null);
+    const l = TeamLease(resource: 'ci-runner', lease: 'l12', holder: TeamLeaseHolder(user: 'jose', session: 'claude@agentd'));
+    await repo.respondLease('h', 'acme', l, TeamLeaseAnswer.release);
+    expect(d.lastArgs('team_lease_respond'), {'team': 'acme', 'lease': 'l12', 'name': 'claude@agentd', 'answer': 'release'});
+    await repo.respondLease('h', 'acme', l, TeamLeaseAnswer.eta, etaMinutes: 60);
+    expect(d.lastArgs('team_lease_respond'), {'team': 'acme', 'lease': 'l12', 'name': 'claude@agentd', 'answer': 'eta', 'eta_minutes': 60});
+    final invalid = throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.invalid));
+    await expectLater(repo.respondLease('h', 'acme', l, TeamLeaseAnswer.eta), invalid);
+    await expectLater(repo.respondLease('h', 'acme', l, TeamLeaseAnswer.eta, etaMinutes: 2000), invalid);
+    await expectLater(repo.respondLease('h', 'acme', l, TeamLeaseAnswer.none), invalid);
+    await expectLater(repo.respondLease('h', 'acme', const TeamLease(resource: 'x', lease: 'l1'), TeamLeaseAnswer.refuse), invalid);
+    d.on('team_lease_respond', (c) => c.fail('not the holder', code: 'forbidden'));
+    await expectLater(repo.respondLease('h', 'acme', l, TeamLeaseAnswer.refuse), throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.forbidden)));
+  });
+
   test('forceRelease signs a force_release statement', () async {
     d.answer('team_lease_force', null);
     await repo.forceRelease('h', 'acme', const TeamLease(resource: 'staging-db', lease: 'l9'));

@@ -361,6 +361,8 @@ TeamLease teamLeaseFromJson(Json j) => TeamLease(
   },
   eta: _t(j['eta']),
   escalation: _s(j['escalated']),
+  requestedAt: _t(j['requested_at']),
+  escalatedAt: _t(j['escalated_at']),
 );
 
 /// `team_board` (hub board, §13).
@@ -589,4 +591,9 @@ extension AgentdTeamOps on AgentdClient {
       AgentdTeamStatus.fromJson(await _team(paused ? 'team_pause' : 'team_resume', {'team': team}));
 
   Future<void> teamLeaseForce(String team, {required Json statement}) => call('team_lease_force', {'team': team, 'statement': statement});
+
+  /// `team_lease_respond` by the owner for its local holder session [name]:
+  /// [answer] release | eta (with [etaMinutes]) | refuse.
+  Future<void> teamLeaseRespond(String team, {required String lease, required String name, required String answer, int? etaMinutes}) =>
+      call('team_lease_respond', {'team': team, 'lease': lease, 'name': name, 'answer': answer, 'eta_minutes': ?etaMinutes});
 }

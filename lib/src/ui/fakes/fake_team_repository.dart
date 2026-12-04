@@ -157,6 +157,20 @@ class FakeTeamRepository implements TeamRepository {
         answer: TeamLeaseAnswer.eta,
         eta: _now.add(const Duration(minutes: 20)),
       ),
+      TeamLease(
+        resource: 'ci-runner',
+        lease: 'l12',
+        holder: const TeamLeaseHolder(user: me, session: 'claude@agentd'),
+        mode: 'exclusive',
+        token: 7,
+        purpose: 'suite completa',
+        expires: _now.add(const Duration(minutes: 40)),
+        queue: const [TeamLeaseHolder(user: 'beto', session: 'codex@web')],
+        requestedBy: const TeamLeaseHolder(user: 'beto', session: 'codex@web'),
+        requestedAt: _now.subtract(const Duration(minutes: 12)),
+        escalation: 'unanswered',
+        escalatedAt: _now.subtract(const Duration(minutes: 2)),
+      ),
     ];
   }
 
@@ -572,6 +586,36 @@ class FakeTeamRepository implements TeamRepository {
     if (signError != null) throw signError!;
     if (!_leases.any((l) => l.lease == lease.lease)) throw const TeamException(TeamFailure.notFound, 'no such lease');
     _leases = [for (final l in _leases) if (l.lease != lease.lease) l];
+    _emit(hostId, 'lease');
+  }
+
+  @override
+  Future<void> respondLease(String hostId, String team, TeamLease lease, TeamLeaseAnswer answer, {int? etaMinutes}) async {
+    calls.add(FakeCall('respondLease', hostId, arg: '${lease.lease}:${answer.name}${etaMinutes == null ? '' : ':$etaMinutes'}'));
+    await _check();
+    if (!_leases.any((l) => l.lease == lease.lease)) throw const TeamException(TeamFailure.notFound, 'no such lease');
+    _leases = [
+      for (final l in _leases)
+        if (l.lease != lease.lease)
+          l
+        else if (answer == TeamLeaseAnswer.release)
+          ...[]
+        else
+          TeamLease(
+            resource: l.resource,
+            lease: l.lease,
+            holder: l.holder,
+            mode: l.mode,
+            token: l.token,
+            purpose: l.purpose,
+            expires: l.expires,
+            queue: l.queue,
+            requestedBy: l.requestedBy,
+            answer: answer,
+            eta: answer == TeamLeaseAnswer.eta ? _now.add(Duration(minutes: etaMinutes ?? 0)) : null,
+            requestedAt: l.requestedAt,
+          ),
+    ];
     _emit(hostId, 'lease');
   }
 

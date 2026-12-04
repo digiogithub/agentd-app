@@ -114,6 +114,14 @@ void main() {
     expect(find.byKey(const ValueKey('group-request-ops-beto')), findsOneWidget);
   });
 
+  testWidgets('a lease escalation push opens Equipo > Tablero', (tester) async {
+    final (m, _) = await _pumpApp(tester);
+    m.taps.add(PushOpen.fromData({'v': '1', 'host_ref': 'estudio', 'reason': 'team_lease', 'team': 'acme', 'resource': 'ci-runner', 'lease': 'l12', 'cause': 'unanswered', 'user': 'jose', 'by': 'beto'})!);
+    await settle(tester, frames: 20);
+    final screen = tester.widget<TeamScreen>(find.byType(TeamScreen));
+    expect((screen.hostId, screen.team, screen.initialTab), ('estudio', 'acme', TeamTab.tablero));
+  });
+
   testWidgets('Notificaciones push off unregisters every host', (tester) async {
     final (_, repo) = await _pumpApp(tester);
     expect(repo.registered, isNotEmpty);

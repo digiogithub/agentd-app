@@ -474,6 +474,22 @@ class AgentdTeamRepository implements TeamRepository {
   }
 
   @override
+  Future<void> respondLease(String hostId, String team, TeamLease lease, TeamLeaseAnswer answer, {int? etaMinutes}) async {
+    final holder = lease.holder;
+    if (holder == null || holder.session.isEmpty) throw const TeamException(TeamFailure.invalid, 'the lease has no holder session');
+    final word = switch (answer) {
+      TeamLeaseAnswer.release => 'release',
+      TeamLeaseAnswer.eta => 'eta',
+      TeamLeaseAnswer.refuse => 'refuse',
+      TeamLeaseAnswer.none => throw const TeamException(TeamFailure.invalid, 'no answer'),
+    };
+    if (answer == TeamLeaseAnswer.eta && (etaMinutes == null || etaMinutes < 1 || etaMinutes > 1440)) {
+      throw const TeamException(TeamFailure.invalid, 'eta_minutes must be 1..1440');
+    }
+    await _run(hostId, (c) => c.teamLeaseRespond(team, lease: lease.lease, name: holder.session, answer: word, etaMinutes: answer == TeamLeaseAnswer.eta ? etaMinutes : null));
+  }
+
+  @override
   Future<TeamStatus> setPaused(String hostId, String team, {required bool paused}) async =>
       (await _run(hostId, (c) => c.teamSetPaused(team, paused: paused))).toContract();
 }

@@ -196,13 +196,35 @@ void main() {
       const host = 'estudio';
       f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'requested', reason: 'unanswered');
       await settle(tester);
-      expect(find.text('El titular no ha respondido'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('lease-escalation-l9')), matching: find.text('El titular no ha respondido')), findsOneWidget);
       f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'requested', reason: 'eta_passed');
       await settle(tester);
-      expect(find.text('Pasó la hora prometida'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('lease-escalation-l9')), matching: find.text('Pasó la hora prometida')), findsOneWidget);
       f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'released');
       await settle(tester);
       expect(find.byKey(const ValueKey('lease-escalation-l9')), findsNothing);
+    });
+
+    testWidgets('the owner answers for its session: escalated lease from the hub listing', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2600);
+      await settle(tester);
+      await _tab(tester, 'Tablero');
+      // ci-runner: held by jose/claude@agentd, asked by beto, escalated (unanswered) by the hub.
+      expect(find.byKey(const ValueKey('lease-escalation-l12')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Lo pide beto/codex@web hace .+ · sin respuesta$')), findsOneWidget);
+      // Not for a lease another user holds.
+      expect(find.byKey(const ValueKey('lease-respond-release-l9')), findsNothing);
+
+      await _tap(tester, find.byKey(const ValueKey('lease-respond-eta-l12')));
+      await _tap(tester, find.byKey(const ValueKey('lease-eta-30')));
+      expect(_calls(f, 'respondLease'), ['l12:eta:30']);
+      expect(find.text('ci-runner: respondido «en 30 min»'), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('lease-respond-release-l12')));
+      expect(find.text('¿Liberar ci-runner?'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'respondLease'), ['l12:eta:30', 'l12:release']);
+      expect(find.byKey(const ValueKey('board-lease-ci-runner')), findsNothing);
     });
 
     testWidgets('an admin force-releases a lease after a danger confirmation', (tester) async {
