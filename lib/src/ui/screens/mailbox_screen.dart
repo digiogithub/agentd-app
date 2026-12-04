@@ -191,6 +191,30 @@ String _who(String id) => id.startsWith('human:') ? 'tú' : id;
   MailState.unclaimed => ('Sin reclamar', AppColors.waitingBg, AppColors.waiting),
 };
 
+(String, Color, Color) _teamStateLook(MailTeamState s) => switch (s) {
+  MailTeamState.pending => ('Pendiente de envío', AppColors.waitingBg, AppColors.waiting),
+  MailTeamState.review => ('En revisión', AppColors.waiting, AppColors.onWaiting),
+  MailTeamState.sent => ('Enviado al equipo', AppColors.workingBg, AppColors.working),
+  MailTeamState.failed => ('Envío fallido', AppColors.dangerBg, AppColors.danger),
+  MailTeamState.none => ('', AppColors.raised, AppColors.secondary),
+};
+
+/// Sender as shown: the team address of an inbound team message, the daemon
+/// for a team notice it composed (its sender is the local human).
+String _mailFrom(MailMessage m) {
+  if (m.kind == MailKind.teamNotice) return 'agentd · equipo';
+  if (m.isTeamInbound) return teamAddressLabel(m.origin);
+  return _who(m.from);
+}
+
+/// Tags of a team message: what it is and its channel.
+List<String> _teamTags(MailMessage m) => [
+  if (m.kind == MailKind.teamNotice) 'Aviso de equipo',
+  if (m.kind == MailKind.teamAnswer) 'Respuesta de equipo',
+  if (m.kind == MailKind.plain && (m.isTeamInbound || m.isTeamOutbound)) 'Equipo',
+  if (m.channel.isNotEmpty) '#${m.channel}',
+];
+
 class _MessageCard extends StatelessWidget {
   const _MessageCard({required this.message, required this.replies});
   final MailMessage message;
@@ -199,14 +223,16 @@ class _MessageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = message;
-    final (label, bg, fg) = _stateLook(m.state);
-    final from = _who(m.from);
+    final (label, bg, fg) = m.isTeamOutbound && m.teamState != MailTeamState.none ? _teamStateLook(m.teamState) : _stateLook(m.state);
+    final from = _mailFrom(m);
+    final to = m.isTeamOutbound ? teamAddressLabel(m.to) : _who(m.to);
     final text = m.body.isNotEmpty ? m.body : m.subject;
-    final foot = m.state == MailState.queued ? '#${m.id} · se entregará cuando ${m.to} quede libre' : '#${m.id} · ${relativeTime(m.createdAt)}';
+    final foot = m.state == MailState.queued ? '#${m.id} · se entregará cuando $to quede libre' : '#${m.id} · ${relativeTime(m.createdAt)}';
+    final tags = _teamTags(m);
     return AppCard(
       radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      semanticLabel: 'Mensaje ${m.id} de $from a ${m.to}, $label',
+      semanticLabel: 'Mensaje ${m.id} de $from a $to${tags.isEmpty ? '' : ', ${tags.join(', ')}'}, $label',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -228,7 +254,7 @@ class _MessageCard extends StatelessWidget {
                     ),
                     Flexible(
                       child: Text(
-                        _who(m.to),
+                        to,
                         style: AppFonts.mono(size: 13, color: AppColors.accentLight),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -240,6 +266,14 @@ class _MessageCard extends StatelessWidget {
               StatusPill(label, bg: bg, fg: fg),
             ],
           ),
+          if (tags.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [for (final t in tags) StatusPill(t, bg: AppColors.raised, fg: AppColors.secondary)],
+            ),
+          ],
           const SizedBox(height: 6),
           Text(text, style: AppFonts.inter(size: 14, height: 1.45)),
           for (final r in replies) ...[

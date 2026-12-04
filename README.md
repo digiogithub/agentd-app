@@ -232,3 +232,10 @@ In a session, Más acciones > **Equipo** joins the agent to the team: at most on
 (which offers that group's channels besides the team-wide ones), channels, permissions (post,
 direct messages, asks, resources, board; read is always on), what reaches it (mentions, digest,
 everything) and whether its messages leave directly or after your review.
+
+The **Buzón** marks team mail: a message from another member shows its sender as
+`user/session · team` with an "Equipo" tag and its `#channel`; a message an agent sends to the team
+shows the outbox state (Pendiente de envío, En revisión, Enviado al equipo, Envío fallido) instead of
+the mailbox one; a notice agentd typed into a session (a lease or group request) comes from
+"agentd · equipo" with an "Aviso de equipo" tag, and the answer to a team ask is tagged "Respuesta de
+equipo".

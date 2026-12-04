@@ -409,6 +409,9 @@ class AgentdMessage {
     this.kind = '',
     this.options = const [],
     this.task,
+    this.origin = '',
+    this.channel = '',
+    this.teamState = '',
   });
   factory AgentdMessage.fromJson(Json j) => AgentdMessage(
     id: _int(j['id']),
@@ -429,6 +432,9 @@ class AgentdMessage {
     kind: _str(j['kind']),
     options: [for (final o in _list(j['options'])) _str(o)],
     task: _strOrNull(j['task']),
+    origin: _str(j['origin']),
+    channel: _str(j['channel']),
+    teamState: _str(j['team_state']),
   );
   final int id;
   final String sender;
@@ -448,7 +454,8 @@ class AgentdMessage {
   final DateTime? claimedAt;
   final String? warning;
 
-  /// '' | question (a session asking the human).
+  /// '' | question (a session asking the human) | team_notice (a
+  /// daemon-composed team notice) | team_answer (the answer to a team ask).
   final String kind;
 
   /// Answer options of a question (at most 8).
@@ -456,6 +463,15 @@ class AgentdMessage {
 
   /// Task id of the sender the question is about.
   final String? task;
+
+  /// Team address of an inbound team message, '' otherwise.
+  final String origin;
+
+  /// Channel of an inbound team message (no '#'), '' for a direct one.
+  final String channel;
+
+  /// '' | pending | review | sent | failed (outbound team messages).
+  final String teamState;
 
   bool get isQuestion => kind == 'question';
 }

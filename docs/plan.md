@@ -537,9 +537,16 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   roster v2, lease seen on team_leases and the board, app-signed force release, outbox approve,
   leave). All three passed against agentd snapshot 4 on 2026-12-03.
 - Follow-ups: lease escalation card (`team.lease` reasons deadlock / unanswered / refused /
-  eta_passed, `requested_by` / `answer` / `eta`), `team_notice` and message origin/channel in the
-  inbox, editing roster resources and channels from the app, a pause/resume button, iOS build and
-  on-device key checks (StrongBox / TEE / Secure Enclave).
+  eta_passed, `requested_by` / `answer` / `eta`), editing roster resources and channels from the
+  app, a pause/resume button, iOS build and on-device key checks (StrongBox / TEE / Secure Enclave).
+- Team mail in the Buzón (1.18.0, 2026-12-04, agentd >= 0.15): `Message` carries `kind`
+  (`question`, `team_notice`, `team_answer`), `origin` (the sender's team address
+  `team:<team>/<user>/<session>` or `team:<team>/@<user>`), `channel` and `team_state` (`pending`,
+  `review`, `sent`, `failed` on the outbound copy). `MailMessage` maps them to `MailKind`,
+  `origin`, `channel` (without '#') and `MailTeamState`; `teamAddressLabel` (contracts) shortens a
+  team address to `user/session · team`. The card shows the origin as sender, the kind and channel
+  as tags, and for outbound team mail the outbox state instead of the mailbox state. A
+  `team_notice` is sent by the local human address, so its sender shows as "agentd · equipo".
 
 ## Team groups (AGED-US-0075, design §18)
 

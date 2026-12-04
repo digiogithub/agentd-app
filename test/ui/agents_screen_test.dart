@@ -77,7 +77,7 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Buzón'));
     await settle(tester);
-    expect(find.text('Mensajes · 4'), findsOneWidget);
+    expect(find.text('Mensajes · 7'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('Ajustes'));
     await settle(tester);

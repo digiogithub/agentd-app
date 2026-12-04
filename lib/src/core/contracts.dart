@@ -440,8 +440,30 @@ class SessionView {
 
 enum MailState { queued, delivered, read, replied, unclaimed }
 
+/// What a message is: a plain one, a session's question to the human, a
+/// daemon-composed team notice (lease and group requests typed into a
+/// session) or the answer to a team ask.
+enum MailKind { plain, question, teamNotice, teamAnswer }
+
+/// State of an outbound team message in its session's outbox.
+enum MailTeamState { none, pending, review, sent, failed }
+
 class MailMessage {
-  const MailMessage({required this.id, required this.from, required this.to, required this.subject, required this.body, required this.state, required this.createdAt, this.replyTo, this.queue});
+  const MailMessage({
+    required this.id,
+    required this.from,
+    required this.to,
+    required this.subject,
+    required this.body,
+    required this.state,
+    required this.createdAt,
+    this.replyTo,
+    this.queue,
+    this.kind = MailKind.plain,
+    this.origin = '',
+    this.channel = '',
+    this.teamState = MailTeamState.none,
+  });
   final int id;
   final String from;
   final String to;
@@ -451,6 +473,34 @@ class MailMessage {
   final DateTime createdAt;
   final int? replyTo;
   final String? queue;
+  final MailKind kind;
+
+  /// Team address of an inbound team message (`team:<team>/<user>/<session>`,
+  /// `team:<team>/@<user>`), '' otherwise.
+  final String origin;
+
+  /// Channel of an inbound team message without '#', '' for a direct one.
+  final String channel;
+  final MailTeamState teamState;
+
+  /// An inbound team message (from another member's agent or person).
+  bool get isTeamInbound => origin.isNotEmpty;
+
+  /// An outbound team message (sent to a `team:` address).
+  bool get isTeamOutbound => to.startsWith('team:');
+}
+
+/// Short label of a team address: `team:acme/beto/claude@x` → `beto/claude@x · acme`,
+/// `team:acme/@beto` → `@beto · acme`, `team:acme/#ops` → `#ops · acme`; without
+/// the team when [withTeam] is false. Anything else is returned as is.
+String teamAddressLabel(String address, {bool withTeam = true}) {
+  if (!address.startsWith('team:')) return address;
+  final rest = address.substring(5);
+  final slash = rest.indexOf('/');
+  if (slash <= 0 || slash == rest.length - 1) return address;
+  final team = rest.substring(0, slash);
+  final who = rest.substring(slash + 1);
+  return withTeam ? '$who · $team' : who;
 }
 
 class WorkQueue {

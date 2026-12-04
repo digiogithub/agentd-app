@@ -16,10 +16,10 @@ void main() {
 
   group('mailbox', () {
     testWidgets('shows messages, replies and queues', (tester) async {
-      await pumpUi(tester, const Scaffold(body: MailboxScreen()));
+      await pumpUi(tester, const Scaffold(body: MailboxScreen()), height: 1600);
       expect(find.text('Buzón'), findsOneWidget);
       expect(find.text('Mensajes entre agentes · estudio'), findsOneWidget);
-      expect(find.text('Mensajes · 4'), findsOneWidget);
+      expect(find.text('Mensajes · 7'), findsOneWidget);
       expect(find.text('Colas · 2'), findsOneWidget);
       expect(find.text('#144 · se entregará cuando claude@agentd quede libre'), findsOneWidget);
       expect(find.text('Sí, endpoint /v1/session con expires_at. Tests en verde.'), findsOneWidget);
@@ -33,6 +33,17 @@ void main() {
       expect(find.text('#151 · Revisar PR de expiración de tokens · de codex@api'), findsOneWidget);
       expect(find.text('0 sin reclamar'), findsOneWidget);
       expect(find.textContaining('#148 reclamado por claude@webapp'), findsOneWidget);
+    });
+
+    testWidgets('team messages: origin, channel, outbox state and notices', (tester) async {
+      await pumpUi(tester, const Scaffold(body: MailboxScreen()), height: 1600);
+      expect(find.text('ana/claude@web · acme'), findsOneWidget);
+      expect(find.text('#backend'), findsOneWidget);
+      expect(find.text('#backend · acme'), findsOneWidget);
+      expect(find.text('En revisión'), findsOneWidget);
+      expect(find.text('Equipo'), findsNWidgets(2));
+      expect(find.text('agentd · equipo'), findsOneWidget);
+      expect(find.text('Aviso de equipo'), findsOneWidget);
     });
 
     testWidgets('sends to a queue', (tester) async {

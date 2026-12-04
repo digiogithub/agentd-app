@@ -533,6 +533,21 @@ MailMessage toMailMessage(AgentdMessage m) => MailMessage(
   createdAt: m.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
   replyTo: m.replyTo,
   queue: m.queue,
+  kind: switch (m.kind) {
+    'question' => MailKind.question,
+    'team_notice' => MailKind.teamNotice,
+    'team_answer' => MailKind.teamAnswer,
+    _ => MailKind.plain,
+  },
+  origin: m.origin,
+  channel: m.channel.startsWith('#') ? m.channel.substring(1) : m.channel,
+  teamState: switch (m.teamState) {
+    'pending' => MailTeamState.pending,
+    'review' => MailTeamState.review,
+    'sent' => MailTeamState.sent,
+    'failed' => MailTeamState.failed,
+    _ => MailTeamState.none,
+  },
 );
 
 /// Task status word → [TaskStatus] (unknown words are pending).

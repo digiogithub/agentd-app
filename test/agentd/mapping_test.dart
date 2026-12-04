@@ -257,6 +257,26 @@ void main() {
     expect((q.name, q.unclaimed), ('review', 2));
   });
 
+  test('team mail: kind, origin, channel and outbox state', () {
+    final inbound = toMailMessage(AgentdMessage.fromJson({...messageJson(), 'origin': 'team:acme/ana/claude@web', 'channel': 'backend'}));
+    expect((inbound.kind, inbound.origin, inbound.channel, inbound.isTeamInbound), (MailKind.plain, 'team:acme/ana/claude@web', 'backend', true));
+    final out = toMailMessage(AgentdMessage.fromJson({...messageJson(), 'recipient': 'team:acme/#ops', 'team_state': 'failed'}));
+    expect((out.teamState, out.isTeamOutbound, out.isTeamInbound), (MailTeamState.failed, true, false));
+    expect(toMailMessage(AgentdMessage.fromJson({...messageJson(), 'kind': 'team_notice'})).kind, MailKind.teamNotice);
+    expect(toMailMessage(AgentdMessage.fromJson({...messageJson(), 'kind': 'team_answer'})).kind, MailKind.teamAnswer);
+    expect(toMailMessage(AgentdMessage.fromJson({...messageJson(), 'kind': 'question'})).kind, MailKind.question);
+    expect(toMailMessage(AgentdMessage.fromJson({...messageJson(), 'channel': '#ops'})).channel, 'ops');
+    expect(toMailMessage(AgentdMessage.fromJson(messageJson())).teamState, MailTeamState.none);
+  });
+
+  test('team address labels', () {
+    expect(teamAddressLabel('team:acme/ana/claude@web'), 'ana/claude@web · acme');
+    expect(teamAddressLabel('team:acme/@ana'), '@ana · acme');
+    expect(teamAddressLabel('team:acme/#ops', withTeam: false), '#ops');
+    expect(teamAddressLabel('claude@web'), 'claude@web');
+    expect(teamAddressLabel('team:acme'), 'team:acme');
+  });
+
   test('Go zero time is null', () {
     expect(parseGoTime('0001-01-01T00:00:00Z'), isNull);
     expect(parseGoTime(null), isNull);

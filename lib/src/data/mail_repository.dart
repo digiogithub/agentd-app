@@ -208,7 +208,7 @@ class _MailPoller {
   static bool _sameMail(List<MailMessage>? a, List<MailMessage> b) {
     if (a == null || a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id || a[i].state != b[i].state || a[i].to != b[i].to) return false;
+      if (a[i].id != b[i].id || a[i].state != b[i].state || a[i].to != b[i].to || a[i].teamState != b[i].teamState) return false;
     }
     return true;
   }

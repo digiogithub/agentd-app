@@ -265,6 +265,37 @@ List<MailMessage> sampleMail(DateTime now) => [
     createdAt: now.subtract(const Duration(minutes: 5)),
     queue: 'review',
   ),
+  MailMessage(
+    id: 160,
+    from: 'claude@webapp',
+    to: 'claude@api',
+    subject: '',
+    body: '¿Tenéis libre el entorno de staging esta tarde?',
+    state: MailState.delivered,
+    createdAt: now.subtract(const Duration(minutes: 4)),
+    origin: 'team:acme/ana/claude@web',
+    channel: 'backend',
+  ),
+  MailMessage(
+    id: 161,
+    from: 'claude@api',
+    to: 'team:acme/#backend',
+    subject: '',
+    body: 'Staging libre a partir de las 17:00.',
+    state: MailState.delivered,
+    createdAt: now.subtract(const Duration(minutes: 3)),
+    teamState: MailTeamState.review,
+  ),
+  MailMessage(
+    id: 162,
+    from: 'human:jose',
+    to: 'claude@api',
+    subject: 'Team acme lease staging',
+    body: '[agentd team lease staging requested] ana/claude@web is waiting for resource staging that you hold.',
+    state: MailState.delivered,
+    createdAt: now.subtract(const Duration(minutes: 3)),
+    kind: MailKind.teamNotice,
+  ),
 ];
 
 /// Boards of the sample hosts: the Panel mockup on the sample sessions.
