@@ -1725,7 +1725,7 @@ class TeamException implements Exception {
 class TeamEvent {
   const TeamEvent({required this.hostId, required this.kind, this.team = '', this.ask, this.lease = '', this.resource = '', this.state = '', this.reason = ''});
 
-  /// status | roster | ask | outbox | board | lease | group
+  /// status | roster | pending | ask | outbox | board | lease | group
   final String kind;
   final String hostId;
   final String team;
@@ -1773,8 +1773,15 @@ abstract class TeamRepository {
   Future<TeamPending> pending(String hostId, String team);
 
   /// Admin: signs and proposes the next roster version adding [members] and
-  /// [devices]. Returns the new version.
-  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const []});
+  /// [devices]; the devices whose kid is in [adminDevices] may sign rosters
+  /// (only for admin members). Returns the new version.
+  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const [], Set<String> adminDevices = const {}});
+
+  /// Admin: signs and proposes the next roster version where [user]'s device
+  /// [kid] may ([admin] true, admin members only) or may no longer sign
+  /// rosters. Refused when the team would have no admin device left.
+  /// Returns the new version.
+  Future<int> setDeviceAdmin(String hostId, String team, {required String user, required String kid, required bool admin});
 
   Future<List<TeamAsk>> asks(String hostId, String team, TeamAskRole role, {List<TeamAskState>? states});
 

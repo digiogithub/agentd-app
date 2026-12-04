@@ -119,7 +119,7 @@ final teamRosterProvider = FutureProvider.autoDispose.family<TeamRoster, TeamRef
 
 /// Members and devices waiting for an admin (admins only).
 final teamPendingProvider = FutureProvider.autoDispose.family<TeamPending, TeamRef>((ref, k) {
-  _reReadOnTeamEvents(ref, k, const {'roster', 'status'});
+  _reReadOnTeamEvents(ref, k, const {'roster', 'status', 'pending'});
   return ref.watch(teamRepositoryProvider).pending(k.host, k.team);
 }, retry: (_, _) => null);
 

@@ -208,6 +208,56 @@ void main() {
     expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
   });
 
+  tm.RosterBody proposedBody() {
+    final args = d.lastArgs('team_roster_propose');
+    final next = tm.SignedStatement<tm.RosterStatement>.fromJson((args['statement'] as Map).cast<String, Object?>(), tm.RosterStatement.fromJson);
+    return tm.verifyRosterUpdate(tm.checkRosterBody(head, bodyBytes), next, tm.b64urlDecode(args['body'] as String)).body;
+  }
+
+  test('admit: a device of an admin member can be admitted as an admin device', () async {
+    final desktop = (await tm.SoftwareDeviceKey(privateScalar: scalar(15)).current())!;
+    d.on('team_roster_propose', (c) => c.ok({'version': 2}));
+    await repo.admit('h', 'acme', devices: [PendingTeamDevice(user: 'jose', kid: desktop.kid, pub: desktop.pub, name: 'Desktop')], adminDevices: {desktop.kid});
+    final jose = proposedBody().members.firstWhere((m) => m.user == 'jose');
+    expect([for (final x in jose.devices) (x.kid, x.admin)], [(meInfo.kid, true), (desktop.kid, true)]);
+  });
+
+  test('admit: a member device cannot be an admin device', () async {
+    final ipad = (await tm.SoftwareDeviceKey(privateScalar: scalar(13)).current())!;
+    await expectLater(
+      repo.admit('h', 'acme', devices: [PendingTeamDevice(user: 'beto', kid: ipad.kid, pub: ipad.pub)], adminDevices: {ipad.kid}),
+      throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.invalid)),
+    );
+    expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
+  });
+
+  test('setDeviceAdmin: promotes and demotes in a verified roster N+1, never the last signer', () async {
+    d.on('team_roster_propose', (c) => c.ok({'version': 2}));
+    // The only admin device cannot stop signing.
+    await expectLater(
+      repo.setDeviceAdmin('h', 'acme', user: 'jose', kid: meInfo.kid, admin: false),
+      throwsA(isA<TeamException>().having((e) => e.failure, 'failure', TeamFailure.invalid)),
+    );
+    // A member's device cannot sign rosters; a device not in the roster is refused.
+    await expectLater(repo.setDeviceAdmin('h', 'acme', user: 'beto', kid: betoInfo.kid, admin: true), throwsA(isA<TeamException>()));
+    await expectLater(repo.setDeviceAdmin('h', 'acme', user: 'jose', kid: 'knope', admin: true), throwsA(isA<TeamException>()));
+    expect(d.requests.where((r) => r['op'] == 'team_roster_propose'), isEmpty);
+
+    // A second device of jose, not admin, in version 1: promote it.
+    final desktop = (await tm.SoftwareDeviceKey(privateScalar: scalar(15)).current())!;
+    final b = body();
+    ((b['members'] as List).first as Map)['devices'] = [
+      ...(((b['members'] as List).first as Map)['devices'] as List),
+      {'kid': desktop.kid, 'pub': desktop.pub, 'name': 'Desktop', 'hw': false, 'level': 'software', 'admin': false},
+    ];
+    bodyBytes = Uint8List.fromList(utf8.encode(jsonEncode(b)));
+    head = await tm.signStatement(me, tm.RosterStatement(team: 'acme', version: 1, prev: tm.genesisPrev, body: tm.sha256Hex(bodyBytes), issuedAt: '2026-12-02T09:00:00Z'));
+    d.answer('team_members', {'version': 1, 'statement': head.toJson(), 'body': tm.b64urlEncode(bodyBytes)});
+    expect(await repo.setDeviceAdmin('h', 'acme', user: 'jose', kid: desktop.kid, admin: true), 2);
+    final jose = proposedBody().members.firstWhere((m) => m.user == 'jose');
+    expect([for (final x in jose.devices) (x.kid, x.admin)], [(meInfo.kid, true), (desktop.kid, true)]);
+  });
+
   test('createGenesis: version 1 with this user admin, the host key and this device', () async {
     d.answer('team_status', {
       'teams': [
@@ -441,6 +491,26 @@ void main() {
     expect(n, 2);
     expect(unknownEventKind('subscribe: subscribe: unknown kind "team.lease"'), 'team.lease');
     expect(unknownEventKind('no such session'), isNull);
+  });
+
+  test('events: an older daemon refusing team.pending and team.group keeps the rest', () async {
+    var n = 0;
+    d.on('subscribe', (c) {
+      n++;
+      final kinds = (c.args['kinds'] as List).cast<String>();
+      for (final k in ['team.pending', 'team.group']) {
+        if (kinds.contains(k)) {
+          c.fail('subscribe: unknown kind "$k"', code: 'invalid');
+          return;
+        }
+      }
+      c.ok({'epoch': 'e1', 'seq': 0});
+      c.line({'seq': 1, 'epoch': 'e1', 'time': '2026-12-02T10:00:00Z', 'kind': 'team.roster', 'data': {'team': 'acme'}});
+    });
+    final e = await repo.events('h').first.timeout(const Duration(seconds: 3));
+    expect(e.kind, 'roster');
+    expect(d.lastArgs('subscribe')['kinds'], [for (final k in teamEventKinds) if (k != 'team.group' && k != 'team.pending') k]);
+    expect(n, 3);
   });
 
   test('events: team.lease carries lease, resource, state and reason', () async {

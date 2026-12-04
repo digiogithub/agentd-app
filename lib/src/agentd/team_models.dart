@@ -472,7 +472,7 @@ TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
 /// [message] is another error.
 String? unknownEventKind(String message) => RegExp(r'unknown kind "([^"]+)"').firstMatch(message)?.group(1);
 
-const teamEventKinds = ['team.status', 'team.roster', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop', 'team.group'];
+const teamEventKinds = ['team.status', 'team.roster', 'team.pending', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop', 'team.group'];
 
 /// The `team_*` ops (humans; relay owner devices with scope >= operate;
 /// admin-only ops also need the team role admin).

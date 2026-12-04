@@ -230,7 +230,9 @@ push (`team_ask`, `team_confirm`, `team_group_request`, `team_lease`) opens the 
   roster lists for a group cannot leave it from the app.
 - **Miembros**: the roster, this device's key and "Registrar este dispositivo" when it is not in
   the roster yet; admins approve pending members (with a role and areas) and devices, which signs
-  the next roster version.
+  the next roster version. A device of an admin member is approved as an admin device by default
+  (it can sign the roster, e.g. your desktop); "Hacer administrador" / "Quitar admin" changes an
+  admin member's device later, and the team's last admin device cannot be removed.
 - **Salida**: messages of sessions with outbound review, sent or dropped by you.
 
 In a session, Más acciones > **Equipo** joins the agent to the team: at most one of your groups

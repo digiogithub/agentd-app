@@ -497,6 +497,57 @@ void main() {
       expect(_calls(f, 'admit'), ['[kbeto00000000002]']);
     });
 
+    testWidgets('a device of an admin member is admitted as an admin device by default', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2600);
+      await settle(tester);
+      await _tab(tester, 'Miembros');
+      // Beto is a member: no admin switch on his device.
+      expect(find.byKey(const ValueKey('pending-admin-kbeto00000000002')), findsNothing);
+      expect(find.byKey(const ValueKey('pending-admin-kjosedesktop0001')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('pending-admit-kjosedesktop0001')));
+      expect(find.textContaining('como dispositivo administrador'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'admit'), ['[kjosedesktop0001:admin]']);
+      expect(find.byKey(const ValueKey('device-admin-kjosedesktop0001')), findsOneWidget);
+      expect(find.text('Quitar admin'), findsNWidgets(2));
+    });
+
+    testWidgets('switching admin off admits a plain device', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2600);
+      await settle(tester);
+      await _tab(tester, 'Miembros');
+      await _tap(tester, find.byKey(const ValueKey('pending-admin-kjosedesktop0001')));
+      await _tap(tester, find.byKey(const ValueKey('pending-admit-kjosedesktop0001')));
+      expect(find.textContaining('como dispositivo administrador'), findsNothing);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'admit'), ['[kjosedesktop0001]']);
+    });
+
+    testWidgets('makes an admin member device an admin, then removes it; never the last signer', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2600);
+      await settle(tester);
+      await _tab(tester, 'Miembros');
+      // This phone is the only signer: no "Quitar admin"; member devices get no button.
+      expect(find.byKey(const ValueKey('device-admin-kfakethisdevice01')), findsNothing);
+      expect(find.byKey(const ValueKey('device-admin-kbeto00000000001')), findsNothing);
+      // Admitted as a plain device first.
+      await _tap(tester, find.byKey(const ValueKey('pending-admin-kjosedesktop0001')));
+      await _tap(tester, find.byKey(const ValueKey('pending-admit-kjosedesktop0001')));
+      await _confirmDialog(tester);
+      expect(_calls(f, 'admit'), ['[kjosedesktop0001]']);
+      await _tap(tester, find.byKey(const ValueKey('device-admin-kjosedesktop0001')));
+      expect(find.textContaining('pasa a ser dispositivo administrador'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'setDeviceAdmin'), ['jose/kjosedesktop0001:true']);
+      expect(find.text('firma roster'), findsNWidgets(2));
+      // Two signers now: either can be removed.
+      await _tap(tester, find.byKey(const ValueKey('device-admin-kfakethisdevice01')));
+      expect(find.textContaining('deja de poder firmar el roster'), findsOneWidget);
+      await _confirmDialog(tester);
+      expect(_calls(f, 'setDeviceAdmin'), ['jose/kjosedesktop0001:true', 'jose/kfakethisdevice01:false']);
+      expect(find.byKey(const ValueKey('device-admin-kjosedesktop0001')), findsNothing);
+    });
+
     testWidgets('no pending section for a member', (tester) async {
       final f = Fakes();
       f.team.admin = false;

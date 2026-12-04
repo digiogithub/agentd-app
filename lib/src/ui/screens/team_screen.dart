@@ -151,6 +151,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
   final Set<String> _busy = {};
   final Map<String, TextEditingController> _texts = {};
   final Map<String, TeamRole> _roles = {};
+
+  /// Pending devices of admin members: sign rosters once admitted (default on).
+  final Map<String, bool> _deviceAdmin = {};
   bool _showClosed = false;
 
   TeamRef get _k => (host: widget.hostId, team: widget.team);
@@ -310,16 +313,35 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     }, signing: true);
   }
 
-  Future<void> _admitDevice(PendingTeamDevice d, int version) async {
+  Future<void> _admitDevice(PendingTeamDevice d, int version, {required bool admin}) async {
     final ok = await _confirmDialog(
       title: '¿Firmar el roster v${version + 1}?',
-      body: 'Se firma la versión ${version + 1} del roster con este dispositivo y se propone al equipo: añade el dispositivo «${d.name.isEmpty ? d.kid : d.name}» de @${d.user}.',
+      body:
+          'Se firma la versión ${version + 1} del roster con este dispositivo y se propone al equipo: añade el dispositivo «${d.name.isEmpty ? d.kid : d.name}» de @${d.user}'
+          '${admin ? ' como dispositivo administrador (podrá firmar el roster)' : ''}.',
       action: 'Firmar y aprobar',
     );
     if (!ok || !mounted) return;
     await _act('admit-${d.kid}', () async {
-      final v = await _repo.admit(widget.hostId, widget.team, devices: [d]);
+      final v = await _repo.admit(widget.hostId, widget.team, devices: [d], adminDevices: {if (admin) d.kid});
       if (mounted) showToast(context, 'Roster v$v firmado: dispositivo añadido');
+    }, signing: true);
+  }
+
+  Future<void> _setDeviceAdmin(TeamMember m, TeamDevice d, int version, {required bool admin}) async {
+    final name = d.name.isEmpty ? d.kid : d.name;
+    final ok = await _confirmDialog(
+      title: '¿Firmar el roster v${version + 1}?',
+      body: admin
+          ? 'Se firma la versión ${version + 1} del roster con este dispositivo: «$name» de @${m.user} pasa a ser dispositivo administrador y podrá firmar el roster.'
+          : 'Se firma la versión ${version + 1} del roster con este dispositivo: «$name» de @${m.user} deja de poder firmar el roster.',
+      action: admin ? 'Firmar y hacer admin' : 'Firmar y quitar',
+      danger: !admin,
+    );
+    if (!ok || !mounted) return;
+    await _act('device-admin-${d.kid}', () async {
+      final v = await _repo.setDeviceAdmin(widget.hostId, widget.team, user: m.user, kid: d.kid, admin: admin);
+      if (mounted) showToast(context, admin ? 'Roster v$v firmado: «$name» firma el roster' : 'Roster v$v firmado: «$name» ya no firma el roster');
     }, signing: true);
   }
 
@@ -1390,15 +1412,18 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
                 ],
               ),
       ),
-      if (admin) ..._pendingSection(r.version),
+      if (admin) ..._pendingSection(r),
       const SizedBox(height: 14),
       SectionLabel('Miembros · ${r.members.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
-      for (final m in r.members) ...[_memberCard(m, key?.kid), const SizedBox(height: 10)],
+      for (final m in r.members) ...[_memberCard(m, key?.kid, r, canEdit: admin && _canOperate), const SizedBox(height: 10)],
       Text('Roster v${r.version}${r.approvalsRequireHw ? ' · las validaciones exigen clave hardware' : ''}', style: AppText.caption),
     ];
   }
 
-  Widget _memberCard(TeamMember m, String? thisKid) => AppCard(
+  /// Admin devices of admin members: the keys that can sign the next roster.
+  static int _rosterSigners(TeamRoster r) => r.members.where((m) => m.role == TeamRole.admin).expand((m) => m.devices).where((d) => d.admin).length;
+
+  Widget _memberCard(TeamMember m, String? thisKid, TeamRoster r, {bool canEdit = false}) => AppCard(
     key: ValueKey('team-member-${m.user}'),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1446,12 +1471,27 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
               ],
             ),
           ),
+          // Only admin members' devices sign rosters; the last signer stays.
+          if (canEdit && m.role == TeamRole.admin && (!d.admin || _rosterSigners(r) > 1)) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 22),
+              child: AppButton(
+                key: ValueKey('device-admin-${d.kid}'),
+                label: _busy.contains('device-admin-${d.kid}') ? 'Firmando…' : (d.admin ? 'Quitar admin' : 'Hacer administrador'),
+                style: d.admin ? AppButtonStyle.outline : AppButtonStyle.soft,
+                expand: true,
+                onPressed: _busy.contains('device-admin-${d.kid}') ? null : () => _setDeviceAdmin(m, d, r.version, admin: !d.admin),
+              ),
+            ),
+          ],
         ],
       ],
     ),
   );
 
-  List<Widget> _pendingSection(int version) {
+  List<Widget> _pendingSection(TeamRoster r) {
+    final version = r.version;
     final p = ref.watch(teamPendingProvider(_k));
     final pending = p.value;
     if (pending == null || pending.isEmpty) return const [];
@@ -1463,7 +1503,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         child: Text('Aprobar firma con este dispositivo la versión ${version + 1} del roster y la propone al equipo.', style: AppText.caption),
       ),
       for (final m in pending.members) ...[_pendingMember(m, version), const SizedBox(height: 10)],
-      for (final d in pending.devices) ...[_pendingDevice(d, version), const SizedBox(height: 10)],
+      for (final d in pending.devices) ...[_pendingDevice(d, version, adminMember: r.member(d.user)?.role == TeamRole.admin), const SizedBox(height: 10)],
     ];
   }
 
@@ -1499,8 +1539,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     );
   }
 
-  Widget _pendingDevice(PendingTeamDevice d, int version) {
+  Widget _pendingDevice(PendingTeamDevice d, int version, {bool adminMember = false}) {
     final busy = _busy.contains('admit-${d.kid}');
+    final admin = adminMember && (_deviceAdmin[d.kid] ?? true);
     return AppCard(
       key: ValueKey('pending-device-${d.kid}'),
       borderColor: AppColors.waitingBorder,
@@ -1514,8 +1555,31 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
           const SizedBox(height: 6),
           Wrap(spacing: 6, runSpacing: 6, children: [TagChip(d.hw ? 'hardware' : 'software'), TagChip(d.level)]),
           if (_canOperate) ...[
+            if (adminMember) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Dispositivo administrador', style: AppFonts.inter(size: 13.5, color: AppColors.text)),
+                        Text('Podrá firmar el roster: aprobar personas y dispositivos', style: AppText.caption),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  AppSwitch(
+                    key: ValueKey('pending-admin-${d.kid}'),
+                    value: admin,
+                    label: 'Dispositivo administrador',
+                    onChanged: busy ? null : (v) => setState(() => _deviceAdmin[d.kid] = v),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
-            AppButton(key: ValueKey('pending-admit-${d.kid}'), label: busy ? 'Firmando…' : 'Aprobar', expand: true, onPressed: busy ? null : () => _admitDevice(d, version)),
+            AppButton(key: ValueKey('pending-admit-${d.kid}'), label: busy ? 'Firmando…' : 'Aprobar', expand: true, onPressed: busy ? null : () => _admitDevice(d, version, admin: admin)),
           ],
         ],
       ),

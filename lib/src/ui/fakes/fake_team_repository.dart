@@ -124,7 +124,10 @@ class FakeTeamRepository implements TeamRepository {
     ];
     _pending = TeamPending(
       members: [PendingTeamMember(user: 'carla', display: 'Carla', hostKey: 'X25519fakekey', hostLabel: 'carla-mac', requestedAt: _now.subtract(const Duration(minutes: 30)))],
-      devices: [PendingTeamDevice(user: 'beto', kid: 'kbeto00000000002', pub: 'fake', name: 'iPad de Beto', hw: true, level: 'se', requestedAt: _now.subtract(const Duration(minutes: 8)))],
+      devices: [
+        PendingTeamDevice(user: 'beto', kid: 'kbeto00000000002', pub: 'fake', name: 'iPad de Beto', hw: true, level: 'se', requestedAt: _now.subtract(const Duration(minutes: 8))),
+        PendingTeamDevice(user: me, kid: 'kjosedesktop0001', pub: 'fake', name: 'Desktop de José', level: 'software', requestedAt: _now.subtract(const Duration(minutes: 2))),
+      ],
     );
     _outbox = [
       TeamOutboxItem(id: 41, session: 'claude@agentd', to: 'team:acme/#backend', subject: 'migración', body: 'He terminado la migración de la tabla orders; ¿alguien tiene una sesión abierta contra staging-db?', createdAt: _now.subtract(const Duration(minutes: 3))),
@@ -225,8 +228,8 @@ class FakeTeamRepository implements TeamRepository {
   }
 
   @override
-  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const []}) async {
-    calls.add(FakeCall('admit', hostId, arg: [for (final m in members) '${m.member.user}:${m.role.name}', for (final d in devices) d.kid]));
+  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const [], Set<String> adminDevices = const {}}) async {
+    calls.add(FakeCall('admit', hostId, arg: [for (final m in members) '${m.member.user}:${m.role.name}', for (final d in devices) adminDevices.contains(d.kid) ? '${d.kid}:admin' : d.kid]));
     await _check();
     if (signError != null) throw signError!;
     if (!admin) throw const TeamException(TeamFailure.forbidden, 'admin only');
@@ -248,9 +251,42 @@ class FakeTeamRepository implements TeamRepository {
             role: m.role,
             areas: m.areas,
             hosts: m.hosts,
-            devices: [...m.devices, for (final d in devices) if (d.user == m.user) TeamDevice(kid: d.kid, name: d.name, hw: d.hw, level: d.level)],
+            devices: [...m.devices, for (final d in devices) if (d.user == m.user) TeamDevice(kid: d.kid, name: d.name, hw: d.hw, level: d.level, admin: adminDevices.contains(d.kid))],
           ),
         for (final a in members) TeamMember(user: a.member.user, display: a.member.display, role: a.role, areas: a.areas, hosts: [a.member.hostLabel]),
+      ],
+      channels: _roster.channels,
+      resources: _roster.resources,
+    );
+    _emit(hostId, 'roster');
+    return _roster.version;
+  }
+
+  @override
+  Future<int> setDeviceAdmin(String hostId, String team, {required String user, required String kid, required bool admin}) async {
+    calls.add(FakeCall('setDeviceAdmin', hostId, arg: '$user/$kid:$admin'));
+    await _check();
+    if (signError != null) throw signError!;
+    if (!this.admin) throw const TeamException(TeamFailure.forbidden, 'admin only');
+    final m = _roster.member(user);
+    if (m == null || !m.devices.any((d) => d.kid == kid)) throw const TeamException(TeamFailure.invalid, 'device not in the roster');
+    if (admin && m.role != TeamRole.admin) throw const TeamException(TeamFailure.invalid, 'not an admin member');
+    final left = _roster.members.where((x) => x.role == TeamRole.admin).expand((x) => x.devices).where((d) => d.admin && !(d.kid == kid && !admin));
+    if (left.isEmpty) throw const TeamException(TeamFailure.invalid, 'the team would have no admin device left');
+    _roster = TeamRoster(
+      team: _roster.team,
+      version: _roster.version + 1,
+      name: _roster.name,
+      members: [
+        for (final x in _roster.members)
+          TeamMember(
+            user: x.user,
+            display: x.display,
+            role: x.role,
+            areas: x.areas,
+            hosts: x.hosts,
+            devices: [for (final d in x.devices) d.kid == kid && x.user == user ? TeamDevice(kid: d.kid, name: d.name, hw: d.hw, level: d.level, admin: admin, isThisDevice: d.isThisDevice) : d],
+          ),
       ],
       channels: _roster.channels,
       resources: _roster.resources,

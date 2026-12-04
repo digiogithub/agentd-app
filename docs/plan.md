@@ -575,6 +575,19 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   drops a refused kind (`unknownEventKind` reads `unknown kind "X"`) and subscribes again with the
   rest; this also covers 0.15 / 0.16 daemons without groups. The daemon fix (add `EvTeamGroup` to
   its known kinds) was reported to agentd (#2750).
+- Admin devices (1.19.0, 2026-12-04, proposed by agentd in #2785, approved by José in #2792):
+  `admit` used to add every device with `admin: false`, so a desktop approved from the phone could
+  never sign roster N+1 nor promote itself. `admit(adminDevices: {kid})` adds those devices with
+  `admin: true` (refused for a member who is not `role: admin`); the Miembros card of a pending
+  device of an admin member has a "Dispositivo administrador" switch, on by default.
+  `setDeviceAdmin(user, kid, admin)` signs roster N+1 with one device's `admin` flipped ("Hacer
+  administrador" / "Quitar admin" on admin members' devices); refused when no admin device of an
+  admin member would be left (the button is hidden for the last one). Both go through
+  `_proposeNext` (admin device check, `RosterBody.parse`, sign, `team_roster_propose`). The
+  roster format is unchanged in agentd 0.17.3, whose desktop shows the same "Hacer
+  administrador" but needs an admin device to sign it. agentd 0.17.3 adds the `team.pending`
+  event (pending members or devices changed): subscribed to and re-reads Pendientes; older daemons
+  refuse the kind and the subscription falls back without it.
 
 ## Team groups (AGED-US-0075, design §18)
 

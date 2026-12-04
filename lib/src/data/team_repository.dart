@@ -252,9 +252,11 @@ class AgentdTeamRepository implements TeamRepository {
 
   String _nowTeam() => tm.formatTeamTime(_now());
 
-  @override
-  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const []}) async {
-    if (members.isEmpty && devices.isEmpty) throw const TeamException(TeamFailure.invalid, 'nothing to admit');
+  /// Signs and proposes roster N+1: [edit] changes the members of version N
+  /// (a copy of its JSON) for the new version. Refused unless this app's key
+  /// is an admin device of version N; the result is parsed with the daemon's
+  /// rules before signing.
+  Future<int> _proposeNext(String hostId, String team, void Function(List<Map<String, Object?>> members, int version) edit) async {
     final k = await _ensureKey();
     return _run(hostId, (c) async {
       final head = await _verifiedRoster(c, team);
@@ -267,6 +269,21 @@ class AgentdTeamRepository implements TeamRepository {
       final version = head.version + 1;
       body['version'] = version;
       final list = [for (final m in (body['members'] as List? ?? const [])) Map<String, Object?>.of((m as Map).cast<String, Object?>())];
+      edit(list, version);
+      body['members'] = list;
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(body)));
+      // Parse what we are about to sign with the same rules as the daemon.
+      tm.RosterBody.parse(bytes);
+      final st = tm.RosterStatement(team: team, version: version, prev: head.hash, body: tm.sha256Hex(bytes), issuedAt: _nowTeam());
+      final signed = await tm.signStatement(_key, st);
+      return c.teamRosterPropose(team, statement: signed.toJson(), body: tm.b64urlEncode(bytes));
+    });
+  }
+
+  @override
+  Future<int> admit(String hostId, String team, {List<TeamAdmission> members = const [], List<PendingTeamDevice> devices = const [], Set<String> adminDevices = const {}}) async {
+    if (members.isEmpty && devices.isEmpty) throw const TeamException(TeamFailure.invalid, 'nothing to admit');
+    return _proposeNext(hostId, team, (list, version) {
       for (final a in members) {
         if (list.any((m) => m['user'] == a.member.user)) throw TeamException(TeamFailure.invalid, 'user ${a.member.user} is already a member');
         list.add({
@@ -290,18 +307,31 @@ class AgentdTeamRepository implements TeamRepository {
         if (m == null) throw TeamException(TeamFailure.invalid, 'device of unknown user ${d.user}');
         final ds = [...(m['devices'] as List? ?? const [])];
         if (ds.any((x) => x is Map && x['kid'] == d.kid)) continue;
-        ds.add({'kid': d.kid, 'pub': d.pub, 'name': d.name, 'hw': d.hw, 'level': d.level, 'admin': false});
+        // Only an admin member's device may sign rosters.
+        final admin = adminDevices.contains(d.kid);
+        if (admin && m['role'] != 'admin') throw TeamException(TeamFailure.invalid, 'user ${d.user} is not an admin: their devices cannot sign the roster');
+        ds.add({'kid': d.kid, 'pub': d.pub, 'name': d.name, 'hw': d.hw, 'level': d.level, 'admin': admin});
         m['devices'] = ds;
       }
-      body['members'] = list;
-      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(body)));
-      // Parse what we are about to sign with the same rules as the daemon.
-      tm.RosterBody.parse(bytes);
-      final st = tm.RosterStatement(team: team, version: version, prev: head.hash, body: tm.sha256Hex(bytes), issuedAt: _nowTeam());
-      final signed = await tm.signStatement(_key, st);
-      return c.teamRosterPropose(team, statement: signed.toJson(), body: tm.b64urlEncode(bytes));
     });
   }
+
+  @override
+  Future<int> setDeviceAdmin(String hostId, String team, {required String user, required String kid, required bool admin}) =>
+      _proposeNext(hostId, team, (list, _) {
+        final m = list.where((m) => m['user'] == user).firstOrNull;
+        if (m == null) throw TeamException(TeamFailure.invalid, 'unknown user $user');
+        if (admin && m['role'] != 'admin') throw TeamException(TeamFailure.invalid, 'user $user is not an admin: their devices cannot sign the roster');
+        final ds = [for (final d in (m['devices'] as List? ?? const [])) Map<String, Object?>.of((d as Map).cast<String, Object?>())];
+        final d = ds.where((d) => d['kid'] == kid).firstOrNull;
+        if (d == null) throw TeamException(TeamFailure.invalid, 'device $kid of $user is not in the roster');
+        if (d['admin'] == admin) throw TeamException(TeamFailure.invalid, admin ? 'the device already signs the roster' : 'the device does not sign the roster');
+        d['admin'] = admin;
+        m['devices'] = ds;
+        // Someone must still be able to sign the next roster.
+        final left = list.where((m) => m['role'] == 'admin').expand((m) => (m['devices'] as List? ?? const [])).where((d) => d is Map && d['admin'] == true);
+        if (left.isEmpty) throw const TeamException(TeamFailure.invalid, 'the team would have no admin device left');
+      });
 
   @override
   Future<List<TeamAsk>> asks(String hostId, String team, TeamAskRole role, {List<TeamAskState>? states}) async {
