@@ -80,6 +80,28 @@ String teamLinkLabel(TeamLinkState s) => switch (s) {
   TeamLinkState.unknown => 'estado desconocido',
 };
 
+/// Why a lease request reached the owner and the stewards.
+String _escalationText(String reason) => switch (reason) {
+  'deadlock' => 'Interbloqueo: se esperan entre sí',
+  'refused' => 'El titular se niega a liberarlo',
+  'unanswered' => 'El titular no ha respondido',
+  'eta_passed' => 'Pasó la hora prometida',
+  _ => 'Escalado: $reason',
+};
+
+/// The holder's answer to the request on [l], '' when it has none yet.
+String _leaseAnswer(TeamLease l) => switch (l.answer) {
+  TeamLeaseAnswer.none => l.requestedBy == null ? '' : 'sin respuesta',
+  TeamLeaseAnswer.release => 'lo libera',
+  TeamLeaseAnswer.eta =>
+    l.eta == null
+        ? 'lo liberará pronto'
+        : l.eta!.isBefore(DateTime.now())
+        ? 'prometió liberarlo ${relativeTime(l.eta!)}'
+        : 'lo liberará ${_until(l.eta)}',
+  TeamLeaseAnswer.refuse => 'se niega',
+};
+
 /// "en 23 h", "en 5 min", "caducada".
 String _until(DateTime? t) {
   if (t == null) return '';
@@ -1039,12 +1061,22 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
 
   Widget _leaseCard(TeamLease l) {
     final busy = _busy.contains('lease-${l.lease}');
+    final escalation = l.escalation.isNotEmpty ? l.escalation : (ref.watch(teamLeaseEscalationsProvider(_k))[l.lease] ?? '');
+    final answer = _leaseAnswer(l);
     return AppCard(
       key: ValueKey('board-lease-${l.resource}'),
       radius: 14,
+      borderColor: escalation.isNotEmpty ? AppColors.dangerBorder : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (escalation.isNotEmpty) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TagChip(_escalationText(escalation), key: ValueKey('lease-escalation-${l.lease}'), bg: AppColors.dangerBg, fg: AppColors.danger),
+            ),
+            const SizedBox(height: 6),
+          ],
           Row(
             children: [
               Expanded(
@@ -1057,6 +1089,10 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
           if (l.holder != null) Text('Lo tiene ${l.holder}', style: AppFonts.inter(size: 13.5)),
           if (l.purpose.isNotEmpty) Text('Para: ${l.purpose}', style: AppText.caption),
           _meta([if (l.expires != null) 'caduca ${_until(l.expires)}', if (l.token > 0) 'token ${l.token}']),
+          if (l.requestedBy != null) ...[
+            const SizedBox(height: 4),
+            Text('Lo pide ${l.requestedBy}${answer.isEmpty ? '' : ' · $answer'}', style: AppFonts.inter(size: 13, color: AppColors.secondary)),
+          ],
           if (l.queue.isNotEmpty) ...[const SizedBox(height: 4), Text('En cola: ${l.queue.join(', ')}', style: AppText.caption)],
           if (_canForce(l) && _canOperate) ...[
             const SizedBox(height: 10),

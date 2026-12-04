@@ -72,7 +72,8 @@ class AgentdTeamRepository implements TeamRepository {
           final d = e.data;
           final team = d is Map && d['team'] is String ? d['team'] as String : '';
           final ask = d is Map && d['ask'] is String ? d['ask'] as String : null;
-          return TeamEvent(hostId: hostId, kind: e.kind.substring(5), team: team, ask: ask);
+          String s(String k) => d is Map && d[k] is String ? d[k] as String : '';
+          return TeamEvent(hostId: hostId, kind: e.kind.substring(5), team: team, ask: ask, lease: s('lease'), resource: s('resource'), state: s('state'), reason: s('reason'));
         })
         .handleError((Object _) {});
   }

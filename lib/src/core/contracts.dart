@@ -1453,8 +1453,24 @@ class TeamLeaseHolder {
 }
 
 /// A granted lease on a shared resource.
+/// The holder's answer to a request to give a lease up.
+enum TeamLeaseAnswer { none, release, eta, refuse }
+
 class TeamLease {
-  const TeamLease({required this.resource, this.lease = '', this.holder, this.mode = '', this.token = 0, this.purpose = '', this.expires, this.queue = const []});
+  const TeamLease({
+    required this.resource,
+    this.lease = '',
+    this.holder,
+    this.mode = '',
+    this.token = 0,
+    this.purpose = '',
+    this.expires,
+    this.queue = const [],
+    this.requestedBy,
+    this.answer = TeamLeaseAnswer.none,
+    this.eta,
+    this.escalation = '',
+  });
   final String resource;
   final String lease;
   final TeamLeaseHolder? holder;
@@ -1467,6 +1483,48 @@ class TeamLease {
 
   /// Who waits for the resource, in order.
   final List<TeamLeaseHolder> queue;
+
+  /// The first waiter the holder was asked to make room for, null when
+  /// nobody asked.
+  final TeamLeaseHolder? requestedBy;
+  final TeamLeaseAnswer answer;
+
+  /// When the holder said it would release (answer eta).
+  final DateTime? eta;
+
+  /// Why the request reached the owner and stewards: deadlock | refused |
+  /// unanswered | eta_passed ('' = not escalated).
+  final String escalation;
+
+  TeamLease withQueue(List<TeamLeaseHolder> q) => TeamLease(
+    resource: resource,
+    lease: lease,
+    holder: holder,
+    mode: mode,
+    token: token,
+    purpose: purpose,
+    expires: expires,
+    queue: q,
+    requestedBy: requestedBy,
+    answer: answer,
+    eta: eta,
+    escalation: escalation,
+  );
+
+  TeamLease withEscalation(String reason) => TeamLease(
+    resource: resource,
+    lease: lease,
+    holder: holder,
+    mode: mode,
+    token: token,
+    purpose: purpose,
+    expires: expires,
+    queue: queue,
+    requestedBy: requestedBy,
+    answer: answer,
+    eta: eta,
+    escalation: reason,
+  );
 }
 
 /// Which sessions a team board shows: the viewer's groups (default) or the
@@ -1632,14 +1690,28 @@ class TeamException implements Exception {
 /// A team change the daemon announced (bus events `team.*`): screens read
 /// their data again.
 class TeamEvent {
-  const TeamEvent({required this.hostId, required this.kind, this.team = '', this.ask});
+  const TeamEvent({required this.hostId, required this.kind, this.team = '', this.ask, this.lease = '', this.resource = '', this.state = '', this.reason = ''});
 
   /// status | roster | ask | outbox | board | lease | group
   final String kind;
   final String hostId;
   final String team;
   final String? ask;
+
+  /// Lease events: the lease, its resource, the state afterwards (queued,
+  /// held, requested, released, expired, forced, cancelled) and the reason
+  /// (deadlock, refused, unanswered, eta_passed, or why it ended).
+  final String lease;
+  final String resource;
+  final String state;
+  final String reason;
+
+  /// A lease request that reached the holder's owner and the stewards.
+  bool get isLeaseEscalation => kind == 'lease' && state == 'requested' && teamLeaseEscalations.contains(reason);
 }
+
+/// Reasons a lease request is escalated to the holder's owner and stewards.
+const teamLeaseEscalations = {'deadlock', 'refused', 'unanswered', 'eta_passed'};
 
 /// Team channels over a host's daemon. Every method throws [TeamException].
 abstract class TeamRepository {

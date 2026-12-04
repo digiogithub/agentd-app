@@ -270,6 +270,29 @@ void main() {
     final leases = await c.teamLeases('acme');
     final l = leases.single;
     expect((l.lease, l.token, l.mode, l.purpose, l.queue.single.user), ('l9', 42, 'exclusive', 'migration', 'beto'));
+    expect((l.requestedBy, l.answer, l.eta, l.escalation), (null, TeamLeaseAnswer.none, null, ''));
+
+    // A request to give the lease up and the holder's answer (LeaseInfo
+    // requested_by / answer / eta) survive the queue merge.
+    d.answer('team_leases', {
+      'leases': [
+        {
+          'resource': 'staging-db',
+          'lease': 'l9',
+          'holder': {'user': 'ana', 'session': 'claude@api'},
+          'requested_by': {'user': 'beto', 'session': 'codex@web'},
+          'answer': 'eta',
+          'eta': '2026-12-02T11:30:00Z',
+        },
+      ],
+      'queues': [
+        {'resource': 'staging-db', 'holder': {'user': 'beto', 'session': 'codex@web'}},
+      ],
+    });
+    final r = (await c.teamLeases('acme')).single;
+    expect((r.requestedBy?.user, r.requestedBy?.session, r.answer, r.eta, r.queue.single.session), ('beto', 'codex@web', TeamLeaseAnswer.eta, DateTime.utc(2026, 12, 2, 11, 30), 'codex@web'));
+    expect(teamLeaseFromJson({'resource': 'x', 'answer': 'refuse', 'escalated': 'refused'}).answer, TeamLeaseAnswer.refuse);
+    expect(teamLeaseFromJson({'resource': 'x', 'answer': 'release'}).answer, TeamLeaseAnswer.release);
     await c.teamLeaseForce('acme', statement: {'lease': 'l9', 'kid': 'k', 'sig': 's'});
     expect(d.lastArgs('team_lease_force'), {
       'team': 'acme',

@@ -184,7 +184,25 @@ void main() {
       expect(find.byKey(const ValueKey('board-ask-a17')), findsOneWidget);
       expect(find.text('Lo tiene ana/claude@api'), findsOneWidget);
       expect(find.text('En cola: jose/claude@agentd'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Lo pide jose/claude@agentd · (lo liberará en|prometió liberarlo) ')), findsOneWidget);
       expect(find.byKey(const ValueKey('board-resource-deploy-prod')), findsOneWidget);
+    });
+
+    testWidgets('a lease escalation shows on its card until the lease ends', (tester) async {
+      final f = await pumpUi(tester, _screen, height: 2400);
+      await settle(tester);
+      await _tab(tester, 'Tablero');
+      expect(find.byKey(const ValueKey('lease-escalation-l9')), findsNothing);
+      const host = 'estudio';
+      f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'requested', reason: 'unanswered');
+      await settle(tester);
+      expect(find.text('El titular no ha respondido'), findsOneWidget);
+      f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'requested', reason: 'eta_passed');
+      await settle(tester);
+      expect(find.text('Pasó la hora prometida'), findsOneWidget);
+      f.team.emitLease(host, lease: 'l9', resource: 'staging-db', state: 'released');
+      await settle(tester);
+      expect(find.byKey(const ValueKey('lease-escalation-l9')), findsNothing);
     });
 
     testWidgets('an admin force-releases a lease after a danger confirmation', (tester) async {

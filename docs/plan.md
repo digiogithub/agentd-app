@@ -536,9 +536,7 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   members, signed review + verified confirm, injection) and `live_team_m3_test.dart` (resource in
   roster v2, lease seen on team_leases and the board, app-signed force release, outbox approve,
   leave). All three passed against agentd snapshot 4 on 2026-12-03.
-- Follow-ups: lease escalation card (`team.lease` reasons deadlock / unanswered / refused /
-  eta_passed, `requested_by` / `answer` / `eta`), editing roster resources and channels from the
-  app, a pause/resume button, iOS build and on-device key checks (StrongBox / TEE / Secure Enclave).
+- Follow-ups: editing roster resources and channels from the app, a pause/resume button, iOS build and on-device key checks (StrongBox / TEE / Secure Enclave).
 - Team mail in the Buzón (1.18.0, 2026-12-04, agentd >= 0.15): `Message` carries `kind`
   (`question`, `team_notice`, `team_answer`), `origin` (the sender's team address
   `team:<team>/<user>/<session>` or `team:<team>/@<user>`), `channel` and `team_state` (`pending`,
@@ -547,6 +545,21 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   team address to `user/session · team`. The card shows the origin as sender, the kind and channel
   as tags, and for outbound team mail the outbox state instead of the mailbox state. A
   `team_notice` is sent by the local human address, so its sender shows as "agentd · equipo".
+  Inbound team copies live in each session's mailbox (the app already peeks every session with
+  `inbox {as, all: true}`); outbound copies (sender = session, recipient = `team:...`) are in no
+  inbox and `team_outbox` lists only review / pending / failed, so the outbox-state pill shows only
+  if a future daemon lists them (agentd proposed `team_sent`, not planned).
+- Lease escalation (1.18.0, 2026-12-04): `TeamLease` carries `requestedBy`, `answer`
+  (`TeamLeaseAnswer`: release, eta, refuse), `eta` (hub `LeaseInfo requested_by / answer / eta`,
+  kept through the queue merge) and `escalation` (`escalated`, proposed for the hub). `TeamEvent`
+  carries `lease`, `resource`, `state` and `reason` of `team.lease`; `isLeaseEscalation` = state
+  `requested` with reason deadlock, refused, unanswered or eta_passed.
+  `teamLeaseEscalationsProvider` keeps those per lease while the app runs (dropped when the lease is
+  granted again or ends); the Tablero lease card shows the request, the answer and the escalation.
+  Pending agentd (proposal #2743, waiting for José's go): push reason `team_lease` (data `cause`,
+  `user`, `by`, tag `team/<team>/lease/<lease>`, resolved when the lease moves), hub `LeaseInfo`
+  `requested_at` / `escalated` / `escalated_at`, and `team_lease_respond` by the owner for a local
+  holder session (`name`).
 
 ## Team groups (AGED-US-0075, design §18)
 

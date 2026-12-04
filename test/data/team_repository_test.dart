@@ -407,6 +407,17 @@ void main() {
     expect(d.lastArgs('subscribe')['kinds'], teamEventKinds);
   });
 
+  test('events: team.lease carries lease, resource, state and reason', () async {
+    d.on('subscribe', (c) {
+      c.ok({'epoch': 'e1', 'seq': 0});
+      c.line({'seq': 1, 'epoch': 'e1', 'time': '2026-12-02T10:00:00Z', 'kind': 'team.lease', 'data': {'team': 'acme', 'resource': 'staging-db', 'state': 'requested', 'lease': 'l9', 'reason': 'unanswered'}});
+    });
+    final e = await repo.events('h').first.timeout(const Duration(seconds: 2));
+    expect((e.kind, e.lease, e.resource, e.state, e.reason, e.isLeaseEscalation), ('lease', 'l9', 'staging-db', 'requested', 'unanswered', true));
+    expect(const TeamEvent(hostId: 'h', kind: 'lease', state: 'requested').isLeaseEscalation, isFalse);
+    expect(const TeamEvent(hostId: 'h', kind: 'lease', state: 'released', reason: 'refused').isLeaseEscalation, isFalse);
+  });
+
   group('groups (a daemon folding with the Dart GroupState)', () {
     late tm.GroupState gs;
     late AgentdTeamRepository betoRepo;

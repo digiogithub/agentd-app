@@ -153,6 +153,9 @@ class FakeTeamRepository implements TeamRepository {
         purpose: 'migración de índices',
         expires: _now.add(const Duration(minutes: 50)),
         queue: const [TeamLeaseHolder(user: me, session: 'claude@agentd')],
+        requestedBy: const TeamLeaseHolder(user: me, session: 'claude@agentd'),
+        answer: TeamLeaseAnswer.eta,
+        eta: _now.add(const Duration(minutes: 20)),
       ),
     ];
   }
@@ -162,6 +165,10 @@ class FakeTeamRepository implements TeamRepository {
     if (error != null) throw error!;
     if (!linked) throw const TeamException(TeamFailure.notFound, 'no team');
   }
+
+  /// A `team.lease` event as the daemon publishes it (tests).
+  void emitLease(String hostId, {required String lease, required String state, String reason = '', String resource = ''}) =>
+      _events.add(TeamEvent(hostId: hostId, kind: 'lease', team: team, lease: lease, resource: resource, state: state, reason: reason));
 
   void _emit(String hostId, String kind, {String? ask}) => _events.add(TeamEvent(hostId: hostId, kind: kind, team: team, ask: ask));
 

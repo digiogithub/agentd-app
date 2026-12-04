@@ -140,6 +140,36 @@ class TeamBoardViewNotifier extends Notifier<TeamBoardView> {
 /// The board view picked per team (the group selector of the team screen).
 final teamBoardViewProvider = NotifierProvider.family<TeamBoardViewNotifier, TeamBoardView, TeamRef>(TeamBoardViewNotifier.new);
 
+/// Lease escalations seen on this host's `team.lease` events since the team
+/// was first shown, by lease id (deadlock | refused | unanswered |
+/// eta_passed). A lease that is granted again or ends drops out. The daemon's
+/// listing may carry the reason too (`TeamLease.escalation`), which wins.
+class TeamLeaseEscalationsNotifier extends Notifier<Map<String, String>> {
+  TeamLeaseEscalationsNotifier(this.team);
+  final TeamRef team;
+
+  @override
+  Map<String, String> build() {
+    final sub = ref
+        .watch(teamRepositoryProvider)
+        .events(team.host)
+        .where((e) => e.kind == 'lease' && e.lease.isNotEmpty && (e.team.isEmpty || e.team == team.team))
+        .listen(_on);
+    ref.onDispose(sub.cancel);
+    return const {};
+  }
+
+  void _on(TeamEvent e) {
+    if (e.isLeaseEscalation) {
+      if (state[e.lease] != e.reason) state = {...state, e.lease: e.reason};
+    } else if (e.state != 'requested' && state.containsKey(e.lease)) {
+      state = {...state}..remove(e.lease);
+    }
+  }
+}
+
+final teamLeaseEscalationsProvider = NotifierProvider.family<TeamLeaseEscalationsNotifier, Map<String, String>, TeamRef>(TeamLeaseEscalationsNotifier.new);
+
 /// The team board (people, sessions, open asks, leases) in the picked view.
 final teamBoardProvider = FutureProvider.autoDispose.family<TeamBoard, TeamRef>((ref, k) {
   _reReadOnTeamEvents(ref, k, const {'board', 'ask', 'lease', 'roster', 'group'});

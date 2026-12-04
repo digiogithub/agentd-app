@@ -217,7 +217,10 @@ push (`team_ask`, `team_confirm`, `team_group_request`) opens the same screen. *
   are listed collapsed.
 - **Tablero**: by default the sessions of your groups (pick one group, or the whole team as an
   admin); per person their sessions (status, task progress, blocked tasks), open asks, and
-  shared resources with their leases; stewards and admins can force a release (signed).
+  shared resources with their leases; stewards and admins can force a release (signed). A lease
+  shows who asked for it and the holder's answer (lo libera, lo liberará en N min, se niega, sin
+  respuesta); when the request is escalated to the owner and the stewards (deadlock, refused,
+  unanswered, eta passed) the card is marked until the lease is granted again or ends.
 - **Grupos**: the team's groups (from the roster or created by members). Join an open group, ask
   to join an approval group, leave a group or withdraw a request; owners and admins approve or deny
   join requests (counted on the tab and in Pendientes); "Crear grupo" with a name, display name and
@@ -236,6 +239,6 @@ everything) and whether its messages leave directly or after your review.
 The **Buzón** marks team mail: a message from another member shows its sender as
 `user/session · team` with an "Equipo" tag and its `#channel`; a message an agent sends to the team
 shows the outbox state (Pendiente de envío, En revisión, Enviado al equipo, Envío fallido) instead of
-the mailbox one; a notice agentd typed into a session (a lease or group request) comes from
+the mailbox one (agentd lists only the ones held in the outbox, see Salida); a notice agentd typed into a session (a lease or group request) comes from
 "agentd · equipo" with an "Aviso de equipo" tag, and the answer to a team ask is tagged "Respuesta de
 equipo".

@@ -352,6 +352,15 @@ TeamLease teamLeaseFromJson(Json j) => TeamLease(
   purpose: _s(j['purpose']),
   expires: _t(j['expires']),
   queue: [for (final q in _l(j['queue'])) ?_holder(q)],
+  requestedBy: _holder(j['requested_by']),
+  answer: switch (_s(j['answer'])) {
+    'release' => TeamLeaseAnswer.release,
+    'eta' => TeamLeaseAnswer.eta,
+    'refuse' => TeamLeaseAnswer.refuse,
+    _ => TeamLeaseAnswer.none,
+  },
+  eta: _t(j['eta']),
+  escalation: _s(j['escalated']),
 );
 
 /// `team_board` (hub board, §13).
@@ -571,7 +580,7 @@ extension AgentdTeamOps on AgentdClient {
       for (final l in leases)
         queues[l.resource] == null || l.queue.isNotEmpty
             ? l
-            : TeamLease(resource: l.resource, lease: l.lease, holder: l.holder, mode: l.mode, token: l.token, purpose: l.purpose, expires: l.expires, queue: queues[l.resource]!),
+            : l.withQueue(queues[l.resource]!),
     ];
   }
 
