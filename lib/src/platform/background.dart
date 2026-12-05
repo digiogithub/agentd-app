@@ -30,6 +30,12 @@ abstract class BackgroundBridge {
   /// first when needed). Only with Bluetooth audio connected.
   Future<VoiceStart> startVoice();
 
+  /// The app has been on screen unlocked (app lock off, or PIN / biometrics
+  /// passed) in this process: from now on the voice mode may start from the
+  /// "agentd voz" launcher and the headset too. Until then they refuse
+  /// (José, 2026-12-05: voice needs the app first).
+  Future<void> allowVoice();
+
   /// The notification's "Desconectar" action.
   Stream<void> get disconnects;
 
@@ -108,6 +114,15 @@ class MethodChannelBackgroundBridge implements BackgroundBridge {
       return VoiceStart.refused;
     }
   }
+
+  @override
+  Future<void> allowVoice() async {
+    try {
+      await _ch.invokeMethod<void>('allowVoice');
+    } on PlatformException {
+      // An older native side: nothing to allow.
+    }
+  }
 }
 
 /// No background support (iOS, desktop, tests): every call is a no-op.
@@ -126,6 +141,8 @@ class NoopBackgroundBridge implements BackgroundBridge {
   Future<bool> requestPermission() async => false;
   @override
   Future<VoiceStart> startVoice() async => VoiceStart.refused;
+  @override
+  Future<void> allowVoice() async {}
 }
 
 /// The installed version, "1.11.7" (Android; empty elsewhere or on

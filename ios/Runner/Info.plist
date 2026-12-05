@@ -23,6 +23,8 @@
 	<string>Hacer fotos para enviarlas a un agente y escanear el QR de una invitación de agentd.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Elegir imágenes para enviarlas a un agente.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Desbloquear agentd con Face ID en lugar del PIN.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Dictar mensajes para los agentes.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

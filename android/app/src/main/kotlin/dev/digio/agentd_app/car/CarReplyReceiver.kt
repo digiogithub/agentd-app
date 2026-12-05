@@ -9,7 +9,7 @@ import androidx.core.app.RemoteInput
 
 /**
  * Reply and Mark as read of the car notifications (Android Auto, Google
- * Assistant, or the phone's shade). A reply goes to the car engine's
+ * Assistant). A reply arriving outside the car is not sent. A reply goes to the car engine's
  * `reply` (answers the open question, picks the menu option it names, or
  * becomes an instruction); the notification then shows what happened.
  */
@@ -24,6 +24,11 @@ class CarReplyReceiver : BroadcastReceiver() {
             CarNotifications.ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(CarNotifications.KEY_REPLY)?.toString()?.trim()
                 if (text.isNullOrEmpty()) return
+                // Only in the car: on the phone the app (and its lock) answers.
+                if (!CarEngine.inCar(app)) {
+                    CarNotifications.update(app, tag, key, session, text, "No enviado: abre agentd para responder")
+                    return
+                }
                 val pending = goAsync()
                 val main = Handler(Looper.getMainLooper())
                 var finished = false

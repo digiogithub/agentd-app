@@ -20,6 +20,11 @@ import dev.digio.agentd_app.R
  * terminal menu, in the form Android Auto shows and Google Assistant reads
  * aloud (MessagingStyle + a Reply action with RemoteInput + Mark as read,
  * neither opening a UI). A dictated reply goes to CarReplyReceiver.
+ *
+ * Reply only exists in the car (José, 2026-12-05): on the phone a question
+ * is answered by opening the app, behind its lock. A notification drawn
+ * outside Android Auto has no Reply; CarReplyReceiver refuses a reply sent
+ * from one drawn in the car once the car is gone.
  */
 object CarNotifications {
     /**
@@ -161,7 +166,7 @@ object CarNotifications {
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
-            .addAction(reply)
+            .apply { if (CarEngine.inCar(ctx)) addAction(reply) }
             .addInvisibleAction(read)
             .build()
         try {

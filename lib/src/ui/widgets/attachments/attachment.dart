@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/contracts.dart';
 import '../../annotate/annotation_model.dart';
 
 /// Most images per message.
@@ -34,7 +35,8 @@ class Attachment {
 
   bool get edited => annotated != null;
   Uint8List get sendBytes => annotated ?? original;
-  String get sendExtension => annotated != null ? 'png' : extension;
+  /// From the bytes sent (the editor writes PNG); [extension] when they say nothing.
+  String get sendExtension => imageExtensionOf(sendBytes) ?? (annotated != null ? 'png' : extension);
 }
 
 /// The attachments of the composer.

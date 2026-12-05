@@ -21,8 +21,11 @@ final _png = base64Decode(
 );
 
 class _Source implements AttachmentSource {
-  _Source(this.count);
+  _Source(this.count, {this.images});
   final int count;
+
+  /// What the gallery returns instead of [count] PNGs.
+  final List<PickedImage>? images;
   int galleryCalls = 0;
   int cameraCalls = 0;
   int? lastLimit;
@@ -31,7 +34,7 @@ class _Source implements AttachmentSource {
   Future<List<PickedImage>> gallery({required int limit}) async {
     galleryCalls++;
     lastLimit = limit;
-    return [for (var i = 0; i < count; i++) (bytes: _png, extension: 'png')];
+    return images ?? [for (var i = 0; i < count; i++) (bytes: _png, extension: 'png')];
   }
 
   @override
@@ -155,6 +158,29 @@ void main() {
       await settle(tester);
       expect(src.cameraCalls, 1);
       expect(find.byKey(const ValueKey('attachment-1')), findsOneWidget);
+    });
+
+    testWidgets('the bytes decide the extension sent (a PNG named .jpg goes as png)', (tester) async {
+      final f = await _pump(tester, _Source(0));
+      await tester.tap(find.bySemanticsLabel('Adjuntar imagen'));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('attach-camera'))); // PNG bytes, 'jpg'
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Enviar'));
+      await settle(tester);
+      expect(f.sessions.calls.where((c) => c.method == 'uploadImage').single.arg, 'png');
+    });
+
+    testWidgets('a HEIC photo is not attached and says why', (tester) async {
+      final heic = Uint8List.fromList([0, 0, 0, 24, ...'ftypheic'.codeUnits, 0, 0, 0, 0]);
+      await _pump(tester, _Source(0, images: [(bytes: heic, extension: 'heic'), (bytes: _png, extension: 'png')]));
+      await tester.tap(find.bySemanticsLabel('Adjuntar imagen'));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('attach-gallery')));
+      await settle(tester);
+      expect(find.textContaining('No se puede adjuntar: las fotos HEIC'), findsOneWidget);
+      expect(find.byKey(const ValueKey('attachment-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('attachment-2')), findsNothing);
     });
 
     testWidgets(

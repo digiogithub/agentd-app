@@ -560,13 +560,16 @@ void main() {
       source: SessionSource.agentd,
       name: 'claude@web/app',
     );
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
+    final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
 
     test('writes 0600 into the per-session cache dir and returns the absolute path', () async {
       shell.on(r'XDG_CACHE_HOME', const ExecResult(0, '/home/u/.cache', ''));
       final r = withClock();
-      final bytes = Uint8List.fromList([1, 2, 3]);
+      final bytes = png;
       final p1 = await r.uploadImage(session, bytes, extension: 'PNG');
-      final p2 = await r.uploadImage(session, bytes, extension: 'jpg');
+      // A picked screenshot.png re-encoded as JPEG: the bytes decide.
+      final p2 = await r.uploadImage(session, jpeg, extension: 'png');
       expect(
         p1,
         '/home/u/.cache/agentd-app/uploads/claude_web_app/20261116-090507-1.png',
@@ -592,7 +595,7 @@ void main() {
       'falls back to \$HOME/.cache when the cache dir cannot be read',
       () async {
         final r = withClock();
-        final p = await r.uploadImage(session, Uint8List(1), extension: 'png');
+        final p = await r.uploadImage(session, png, extension: 'png');
         expect(p, startsWith('/home/u/.cache/agentd-app/uploads/'));
       },
     );
@@ -616,12 +619,14 @@ void main() {
       d.answer('upload', {'path': '/home/u/.local/state/agentd/uploads/claude@web/app/20261116-090507-1.png', 'size': 3});
       final r = withClock();
       expect(await r.canUploadImages(session), isTrue);
-      final p = await r.uploadImage(session, Uint8List.fromList([1, 2, 3]), extension: 'PNG');
+      final p = await r.uploadImage(session, png, extension: 'PNG');
       expect(p, '/home/u/.local/state/agentd/uploads/claude@web/app/20261116-090507-1.png');
-      expect(d.lastArgs('upload'), {'name': 'claude@web/app', 'ext': 'png', 'data': 'AQID'});
+      expect(d.lastArgs('upload'), {'name': 'claude@web/app', 'ext': 'png', 'data': base64Encode(png)});
+      await r.uploadImage(session, jpeg, extension: 'png');
+      expect(d.lastArgs('upload')['ext'], 'jpg');
       expect(shell.writes, isEmpty, reason: 'nothing over the shell');
       expect(
-        r.uploadImage(session, Uint8List(AgentdClient.maxUploadBytes + 1), extension: 'png'),
+        r.uploadImage(session, Uint8List(AgentdClient.maxUploadBytes + 1)..setAll(0, png), extension: 'png'),
         throwsStateError,
       );
     });
@@ -629,9 +634,35 @@ void main() {
     test('a failing write surfaces the error', () async {
       shell.failWrites = true;
       expect(
-        withClock().uploadImage(session, Uint8List(1), extension: 'png'),
+        withClock().uploadImage(session, png, extension: 'png'),
         throwsStateError,
       );
+    });
+
+    test('HEIC and non-images are refused with a reason, nothing is sent', () async {
+      shell.on(r'XDG_CACHE_HOME', const ExecResult(0, '/home/u/.cache', ''));
+      final heic = Uint8List.fromList([0, 0, 0, 24, ...'ftypheic'.codeUnits, 0, 0, 0, 0]);
+      await expectLater(
+        withClock().uploadImage(session, heic, extension: 'png'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('HEIC'))),
+      );
+      await expectLater(
+        withClock().uploadImage(session, Uint8List.fromList([1, 2, 3]), extension: 'png'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('formato de imagen no admitido'))),
+      );
+      expect(shell.writes, isEmpty);
+    });
+
+    test('the extension comes from the signature', () {
+      expect(imageExtensionOf(png), 'png');
+      expect(imageExtensionOf(jpeg), 'jpg');
+      expect(imageExtensionOf('GIF89a...'.codeUnits), 'gif');
+      expect(imageExtensionOf('GIF87a...'.codeUnits), 'gif');
+      expect(imageExtensionOf([...'RIFF'.codeUnits, 0, 0, 0, 0, ...'WEBPVP8 '.codeUnits]), 'webp');
+      expect(imageExtensionOf([...'RIFF'.codeUnits, 0, 0, 0, 0, ...'WAVE'.codeUnits]), isNull);
+      expect(imageExtensionOf(const [0x89, 0x50]), isNull);
+      expect(imageExtensionOf(const []), isNull);
+      expect(unsupportedImageReason(png), isNull);
     });
   });
 }

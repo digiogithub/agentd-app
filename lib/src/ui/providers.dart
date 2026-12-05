@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/contracts.dart';
+import 'fakes/fake_app_lock_repository.dart';
 import 'fakes/fake_repositories.dart';
 import 'fakes/fake_team_repository.dart';
 import 'screens/qr_scan_screen.dart';
@@ -357,7 +358,6 @@ class AppSettings {
     this.notifyTurnDone = true,
     this.notifyExit = false,
     this.replyFromNotification = true,
-    this.biometricApprove = true,
     this.theme = ThemeChoice.dark,
     this.muted = const [MutedSession('claude@docs', 'hasta mañana')],
     this.agentsGrouping = AgentsGrouping.project,
@@ -376,7 +376,6 @@ class AppSettings {
   final bool notifyTurnDone;
   final bool notifyExit;
   final bool replyFromNotification;
-  final bool biometricApprove;
   final ThemeChoice theme;
   final List<MutedSession> muted;
   final AgentsGrouping agentsGrouping;
@@ -417,7 +416,6 @@ class AppSettings {
     bool? notifyTurnDone,
     bool? notifyExit,
     bool? replyFromNotification,
-    bool? biometricApprove,
     ThemeChoice? theme,
     List<MutedSession>? muted,
     AgentsGrouping? agentsGrouping,
@@ -435,7 +433,6 @@ class AppSettings {
     notifyTurnDone: notifyTurnDone ?? this.notifyTurnDone,
     notifyExit: notifyExit ?? this.notifyExit,
     replyFromNotification: replyFromNotification ?? this.replyFromNotification,
-    biometricApprove: biometricApprove ?? this.biometricApprove,
     theme: theme ?? this.theme,
     muted: muted ?? this.muted,
     agentsGrouping: agentsGrouping ?? this.agentsGrouping,
@@ -495,7 +492,6 @@ extension AppSettingsJson on AppSettings {
     'notifyTurnDone': notifyTurnDone,
     'notifyExit': notifyExit,
     'replyFromNotification': replyFromNotification,
-    'biometricApprove': biometricApprove,
     'theme': theme.name,
     'muted': [for (final m in muted) {'session': m.session, 'until': m.until}],
     'agentsGrouping': agentsGrouping.name,
@@ -532,7 +528,6 @@ AppSettings appSettingsFromJson(Object? json, {AppSettings fallback = const AppS
     notifyTurnDone: b('notifyTurnDone', fallback.notifyTurnDone),
     notifyExit: b('notifyExit', fallback.notifyExit),
     replyFromNotification: b('replyFromNotification', fallback.replyFromNotification),
-    biometricApprove: b('biometricApprove', fallback.biometricApprove),
     theme: theme,
     muted: json['muted'] is List ? muted : fallback.muted,
     agentsGrouping: grouping,
@@ -605,3 +600,23 @@ class SettingsNotifier extends Notifier<AppSettings> {
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+
+// ---------------------------------------------------------------------------
+// App lock (ui/app_lock.dart decides; main.dart overrides these)
+// ---------------------------------------------------------------------------
+
+/// PIN and biometrics of the app lock (off on the fakes).
+final appLockRepositoryProvider = Provider<AppLockRepository>((ref) => FakeAppLockRepository());
+
+/// The lock as stored when the app started (read before the first frame,
+/// so a locked app never shows its content first).
+final initialAppLockProvider = Provider<AppLockStatus>((ref) => const AppLockStatus());
+
+/// One event each time the screen turns off (iOS: the device locks).
+final screenOffProvider = Provider<Stream<void>>((ref) => const Stream.empty());
+
+/// The clock of the lock's background time (tests move it).
+final appLockClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// The biometrics this device can use for the lock.
+final biometricKindProvider = FutureProvider.autoDispose<BiometricKind>((ref) => ref.watch(appLockRepositoryProvider).biometricKind());

@@ -8,6 +8,10 @@ import 'package:agentd_app/src/ui/providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Bridge implements BackgroundBridge {
+  int allowVoiceCalls = 0;
+  @override
+  Future<void> allowVoice() async => allowVoiceCalls++;
+
   final calls = <String>[];
   final notes = <(int, String, String, String?)>[];
   final _disc = StreamController<void>.broadcast();

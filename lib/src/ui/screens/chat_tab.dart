@@ -211,8 +211,13 @@ class _ChatTabState extends ConsumerState<ChatTab> {
           ? await source.gallery(limit: _attachments.remaining)
           : [?await source.camera()];
       if (!mounted || picked.isEmpty) return;
-      final added = _attachments.addAll(picked);
-      if (added < picked.length) {
+      // HEIC and other formats the daemon refuses: said now, not at send.
+      final reasons = {for (final p in picked) ?unsupportedImageReason(p.bytes)};
+      final ok = [for (final p in picked) if (unsupportedImageReason(p.bytes) == null) p];
+      if (reasons.isNotEmpty) showToast(context, 'No se puede adjuntar: ${reasons.first}');
+      if (ok.isEmpty) return;
+      final added = _attachments.addAll(ok);
+      if (added < ok.length) {
         showToast(context, 'Máximo $kMaxAttachments imágenes por mensaje');
       }
     } catch (_) {

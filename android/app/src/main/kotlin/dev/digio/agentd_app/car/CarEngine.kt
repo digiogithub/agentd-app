@@ -36,6 +36,16 @@ object CarEngine {
     private var app: Context? = null
     private var sessions = 0
     private var inCar = false
+
+    /**
+     * Android Auto is connected: the engine's observer, or the phone in car
+     * mode (Android Auto turns it on) when the engine is not running.
+     */
+    fun inCar(ctx: Context): Boolean {
+        if (inCar) return true
+        val ui = ctx.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+        return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_CAR
+    }
     private var lastUse = 0L
     private var connection: CarConnection? = null
     private val holds = linkedSetOf<String>()

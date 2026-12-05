@@ -31,7 +31,10 @@ Added on 2026-11-25, version 1.10.0; data-only pushes 1.11.0 (needs the agentd A
 - **Notifications**: the car engine posts one MessagingStyle notification per open question / menu
   (channel `agentd_alerts`, tag `q/<host>/<id>` or `m/<session key>/<revision>`) with Reply
   (RemoteInput, `SEMANTIC_ACTION_REPLY`, no UI) and Mark as read: the form Android Auto shows and
-  Assistant reads. A reply updates the notification with what was said and the outcome; a closed item
+  Assistant reads. Reply is added only while Android Auto is connected (`CarEngine.inCar`: the
+  engine's `CarConnection`, or the phone in car mode): on the phone a question is answered by
+  opening the app, behind its lock (José, 2026-12-05); a reply reaching `CarReplyReceiver` outside the
+  car is not sent ("No enviado: abre agentd para responder"). A reply updates the notification with what was said and the outcome; a closed item
   cancels it.
 
 ## How it runs

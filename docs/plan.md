@@ -276,6 +276,49 @@ Protocol v1 and design live in agentd: `docs/plans/agentd/relay_plan.md` (normat
   `CAMERA` permission, camera feature not required, bundled ML Kit model (no Play Services download,
   a few MB more); iOS: `NSCameraUsageDescription`. The scanned text is a secret: never logged.
 
+## App lock (Ajustes > Seguridad > Bloqueo de la app)
+
+2026-12-05, version 1.21.0. The app gives shell access to the user's computers, so a PIN (and
+biometrics) gate its UI.
+
+- **Rules** (`ui/app_lock.dart`, `AppLockNotifier`): with a PIN set the app is locked at start,
+  when the screen turns off (even in the background) and on returning after `kAppLockGrace`
+  (1 min) or more paused/hidden; `inactive` (notification shade, app switcher, a Face ID sheet)
+  does not count. The state at start is read in `main.dart` before `runApp`
+  (`initialAppLockProvider`), so a locked app never draws its content first.
+- **Gate** (`screens/app_lock_screen.dart`): `MaterialApp.builder` puts `AppLockGate` above the
+  navigator, so routes, dialogs and sheets are covered; the app below stays mounted (connections,
+  pushes, voice mode, Android Auto go on) behind `IgnorePointer`, `ExcludeFocus` and
+  `ExcludeSemantics`. The PIN pad (`widgets/pin_pad.dart`) is its own keypad: no TextField, no
+  Overlay needed there. Biometrics are offered when the lock screen shows with the app on screen
+  and after each real trip to the background (not after inactive → resumed, so a failed Face ID
+  does not loop).
+- **Storage** (`data/app_lock_repository.dart`, `SecureAppLockRepository`): one JSON record in
+  flutter_secure_storage (`agentd.applock.v1`): PBKDF2-HMAC-SHA256 hash (100k rounds, 16-byte
+  random salt, computed in an isolate), biometrics flag, wrong-PIN count and the next allowed
+  try (`pinRetryDelay`: 4 free, then 30 s, 1 min, 5 min, 15 min, 1 h), so killing the app does not
+  reset a wait; during a wait the PIN is not checked. The record carries an install id kept in
+  shared_preferences: iOS keeps the Keychain across a reinstall, and a lock from an earlier
+  install (PIN maybe forgotten) is dropped with the rest of the app data. The PIN is a UI gate:
+  keys stay in Keystore / Keychain, not encrypted with it. Never logged.
+- **Platform** (`platform/app_lock_platform.dart`): local_auth (`biometricOnly`, fallback button
+  "Usar PIN"). Android: `MainActivity` is a `FlutterFragmentActivity` (BiometricPrompt needs it),
+  Launch/Normal themes are AppCompat (local_auth on Android 7-8), `androidx.appcompat`. Channel
+  `agentd/screen` (events): Android registers `ACTION_SCREEN_OFF` while Dart listens; iOS sends
+  "off" on `protectedDataWillBecomeUnavailable` (device locked with a passcode); both in the
+  existing activity / AppDelegate, no logic. iOS: `NSFaceIDUsageDescription`.
+- **Outside the UI** (José, 2026-12-05): notifications get Reply only while Android Auto is
+  connected (`CarEngine.inCar`), and `CarReplyReceiver` refuses a reply outside the car; the voice
+  mode starts from the launcher / a stale "Hablar" only after `AgentdApp` has shown the app unlocked
+  in this process (`BackgroundBridge.allowVoice` → `VoiceService.allowed`, never taken back).
+- **Image uploads** (agentd #2926): `imageExtensionOf` (core) reads the signature; the picker, the
+  composer (`Attachment.sendExtension`) and `uploadImage` (daemon and SSH) use it, so a re-encoded
+  screenshot `.png` goes as `jpg`; `unsupportedImageReason` refuses HEIC and the rest when picked
+  and in `uploadImage` (Spanish reason).
+- **Removed**: the "Pedir huella para aprobar" mockup row and its unused `biometricApprove`
+  setting (stored values are ignored).
+- **Tests**: `test/data/app_lock_repository_test.dart`, `test/ui/app_lock_test.dart`.
+
 ## Paired devices (Ajustes > Dispositivos)
 
 2026-11-24, version 1.7.0; contract in agentd `docs/plans/agentd/backlog-notes_plan.md`, section

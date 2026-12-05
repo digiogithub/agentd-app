@@ -76,4 +76,7 @@ dependencies {
     // Android Auto: templated car app (messaging category, ConversationItem
     // needs car API level 7) and CarConnection.
     implementation("androidx.car.app:app:1.7.0")
+    // AppCompat themes: local_auth's biometric dialog crashes on Android 7-8
+    // without them (MainActivity is a FlutterFragmentActivity for it).
+    implementation("androidx.appcompat:appcompat:1.7.1")
 }

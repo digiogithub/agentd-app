@@ -48,16 +48,26 @@ class VoiceService : Service() {
         var running = false
             private set
 
+        /**
+         * Set by the app (`allowVoice` on `agentd/background`) once it has
+         * been on screen unlocked in this process; the decision is Dart's.
+         * Until then the launcher and the headset do not start the voice mode.
+         */
+        @Volatile
+        var allowed = false
+
         /** Answers of [start]. */
         const val START_OK = "ok"
         const val START_NO_BLUETOOTH = "no_bluetooth"
         const val START_REFUSED = "refused"
+        const val START_LOCKED = "locked"
 
         /**
          * Starts the voice mode from the foreground. Only with Bluetooth audio
          * connected: without headphones there is no button to talk.
          */
         fun start(ctx: Context, source: String): String {
+            if (!allowed) return START_LOCKED
             if (!VoiceAudio(ctx).bluetoothConnected()) return START_NO_BLUETOOTH
             val i = Intent(ctx, VoiceService::class.java).setAction(ACTION_START).putExtra(EXTRA_SOURCE, source)
             return try {
@@ -89,6 +99,12 @@ class VoiceService : Service() {
             ACTION_TALK -> {
                 if (running) {
                     voice?.send("button", mapOf("key" to "playPause"))
+                    return START_NOT_STICKY
+                }
+                if (!allowed) {
+                    // Started as a foreground service: answer it, then go.
+                    goForeground()
+                    stopSelf()
                     return START_NOT_STICKY
                 }
                 if (!begin("notification")) return START_NOT_STICKY

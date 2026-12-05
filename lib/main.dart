@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/car/car_bridge.dart';
+import 'src/core/contracts.dart';
 import 'src/data/data.dart';
+import 'src/platform/app_lock_platform.dart';
 import 'src/platform/background.dart';
 import 'src/platform/push.dart';
 import 'src/ui/app.dart';
@@ -22,7 +24,15 @@ Future<void> main() async {
     return;
   }
   final store = PrefsSettingsStore();
-  runApp(buildApp(data: AppData.create(), settingsStore: store, settings: await store.load()));
+  final lock = SecureAppLockRepository(biometrics: Platform.isAndroid || Platform.isIOS ? LocalAuthBiometrics() : null);
+  // Read before the first frame: a locked app never shows its content first.
+  AppLockStatus lockStatus;
+  try {
+    lockStatus = await lock.status();
+  } catch (_) {
+    lockStatus = const AppLockStatus();
+  }
+  runApp(buildApp(data: AppData.create(), settingsStore: store, settings: await store.load(), appLock: lock, appLockStatus: lockStatus));
 }
 
 /// Entry point of the Android Auto engine (`CarEngine.kt`): a headless
@@ -31,13 +41,17 @@ Future<void> main() async {
 Future<void> carMain() => runCarEngine();
 
 /// The app root: on [data] (real repositories), or on the fakes when null.
-/// [settingsStore] + [settings] persist the local settings (theme, mutes).
-Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? settings}) {
+/// [settingsStore] + [settings] persist the local settings (theme, mutes);
+/// [appLock] + [appLockStatus] are the app lock and its state at start.
+Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? settings, AppLockRepository? appLock, AppLockStatus? appLockStatus}) {
   if (data == null) return const ProviderScope(child: AgentdApp());
   return ProviderScope(
     overrides: [
       if (settingsStore != null) settingsStoreProvider.overrideWithValue(settingsStore),
       if (settings != null) initialSettingsProvider.overrideWithValue(settings),
+      if (appLock != null) appLockRepositoryProvider.overrideWithValue(appLock),
+      if (appLockStatus != null) initialAppLockProvider.overrideWithValue(appLockStatus),
+      if (Platform.isAndroid || Platform.isIOS) screenOffProvider.overrideWithValue(screenOffEvents()),
       hostsRepositoryProvider.overrideWithValue(data.hosts),
       sessionsRepositoryProvider.overrideWithValue(data.sessions),
       mailRepositoryProvider.overrideWithValue(data.mail),

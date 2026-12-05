@@ -391,7 +391,9 @@ class LiveSessionsRepository implements SessionsRepository {
     if (!RegExp(r'^[A-Za-z0-9]{1,5}$').hasMatch(extension)) {
       throw ArgumentError.value(extension, 'extension');
     }
-    final ext = extension.toLowerCase();
+    // The bytes decide: a picked screenshot.png may hold JPEG bytes.
+    final ext = imageExtensionOf(bytes);
+    if (ext == null) throw StateError(unsupportedImageReason(bytes)!);
     if (s.source == SessionSource.agentd && await _daemonUploads(s.hostId)) {
       if (bytes.length > AgentdClient.maxUploadBytes) throw StateError('la imagen pasa de 6 MB');
       final c = await _clientOf(s);

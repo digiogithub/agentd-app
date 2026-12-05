@@ -5,7 +5,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.car.app.connection.CarConnection
@@ -15,8 +18,9 @@ import dev.digio.agentd_app.car.CarNotifications
 import dev.digio.agentd_app.devicekey.DeviceKeyChannel
 import dev.digio.agentd_app.voice.VoiceAudio
 import dev.digio.agentd_app.voice.VoiceService
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -31,10 +35,15 @@ import io.flutter.plugin.common.MethodChannel
  *    startVoice → bool (false if Android refused to start it).
  * Dart is called back with disconnect() (the notification's Desconectar)
  * and open(session) (an event notification was tapped).
+ *
+ * Events `agentd/screen`: "off" when the screen turns off (the app lock
+ * decides in Dart). A FlutterFragmentActivity because local_auth's
+ * BiometricPrompt needs one.
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
     private var car: CarConnection? = null
+    private var screenReceiver: BroadcastReceiver? = null
 
     /** Android Auto connected while the app runs: start the car engine (its notifications). */
     private val carObserver = Observer<Int> { type ->
@@ -98,9 +107,27 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "voiceRunning" -> result.success(VoiceService.running)
+                "allowVoice" -> {
+                    VoiceService.allowed = true
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "agentd/screen").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                unregisterScreen()
+                val r = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == Intent.ACTION_SCREEN_OFF) events.success("off")
+                    }
+                }
+                registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF))
+                screenReceiver = r
+            }
+
+            override fun onCancel(arguments: Any?) = unregisterScreen()
+        })
         // Team device key (`agentd/devicekey`): key operations only.
         DeviceKeyChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         car = CarConnection(this).also { it.type.observeForever(carObserver) }
@@ -127,10 +154,16 @@ class MainActivity : FlutterActivity() {
         // The engine (and every SSH connection) goes with the activity: the
         // connection notification would lie.
         ConnectionService.onDisconnect = null
+        unregisterScreen()
         car?.type?.removeObserver(carObserver)
         car = null
         if (isFinishing) stopService(Intent(this, ConnectionService::class.java))
         super.onDestroy()
+    }
+
+    private fun unregisterScreen() {
+        screenReceiver?.let { r -> try { unregisterReceiver(r) } catch (_: IllegalArgumentException) {} }
+        screenReceiver = null
     }
 
     private var voicePending = false

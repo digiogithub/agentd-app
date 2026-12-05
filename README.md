@@ -188,6 +188,27 @@ AGENTD_RELAY_TEST_INVITE='agentd://relay?...' flutter test test/relay/ws_test.da
 (an invite from a throwaway daemon: `agentd relay invite --no-approve --scope admin`; the test
 starts and removes a `sh` session).
 
+## App lock (PIN and biometrics)
+
+The app reaches the computers where your agents run, so it can lock itself. Ajustes > Seguridad >
+**Bloqueo de la app** turns on a 6-digit PIN (typed twice; repeated or consecutive digits are
+refused) and, when the phone has them, unlocking with fingerprint, face, Touch ID or Face ID (the
+PIN always works). With it on, the app asks at start, as soon as the screen turns off (iOS: the
+device locks) and when it comes back after a minute or more in the background. The lock only
+covers the screen: connections, notifications, a running voice mode and Android Auto keep going.
+Notifications have no Reply on the phone (open the app to answer); Reply only shows while Android
+Auto is connected. The voice mode starts from its launcher icon or the headset only after the app
+has been opened and unlocked once since the phone (or the app's process) started. Turning
+it off or changing the PIN asks for the current one. After five wrong PINs the next try waits
+30 s, then 1, 5 and 15 minutes and one hour, also across restarts. A forgotten PIN has no
+recovery: clear the app's data or reinstall it, then add the hosts again.
+
+## Image uploads
+
+The extension sent comes from the image's bytes (PNG, JPEG, GIF, WebP), not its name: the picker
+scales pictures to 2048 px and may re-encode a screenshot `.png` as JPEG, which the daemon refuses
+when the extension does not match. HEIC and other formats are refused when picked, with the reason.
+
 ## Paired devices
 
 Ajustes > **Dispositivos** lists the connected hosts that run agentd; each one opens the devices

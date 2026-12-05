@@ -17,6 +17,7 @@ import 'sessions_repository.dart';
 import 'team_repository.dart';
 
 export 'agentd_clients.dart';
+export 'app_lock_repository.dart';
 export 'authorized_keys.dart';
 export 'board_repository.dart';
 export 'devices_repository.dart';

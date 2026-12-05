@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/contracts.dart';
+
 typedef PickedImage = ({Uint8List bytes, String extension});
 
 abstract class AttachmentSource {
@@ -47,10 +49,12 @@ class PlatformImageSource implements AttachmentSource {
     return f == null ? null : _read(f);
   }
 
-  Future<PickedImage> _read(XFile f) async => (
-    bytes: await f.readAsBytes(),
-    extension: extensionOf(f.name.isNotEmpty ? f.name : f.path),
-  );
+  /// The extension comes from the bytes: resizing may re-encode the picture
+  /// (a screenshot.png arrives as JPEG). The name only when they say nothing.
+  Future<PickedImage> _read(XFile f) async {
+    final bytes = await f.readAsBytes();
+    return (bytes: bytes, extension: imageExtensionOf(bytes) ?? extensionOf(f.name.isNotEmpty ? f.name : f.path));
+  }
 }
 
 /// Lower-case extension of a file name or path, `jpg` when unknown.

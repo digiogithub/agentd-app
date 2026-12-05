@@ -7,10 +7,12 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/contracts.dart';
+import 'app_lock.dart';
 import 'background_controller.dart';
 import 'push_controller.dart';
 import 'providers.dart';
 import 'screens/add_host_screen.dart';
+import 'screens/app_lock_screen.dart';
 import 'screens/session_screen.dart';
 import 'screens/agents_screen.dart';
 import 'screens/hosts_screen.dart';
@@ -46,6 +48,7 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
   StreamSubscription<String>? _opens;
   StreamSubscription<Uri>? _links;
   final _navigator = GlobalKey<NavigatorState>();
+  bool _voiceAllowed = false;
   final _shell = GlobalKey<AppShellState>();
 
   @override
@@ -91,8 +94,10 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     switch (state) {
       case AppLifecycleState.resumed:
         _background.setForeground(true);
+        ref.read(appLockProvider.notifier).resumed();
       case AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached:
         _background.setForeground(false);
+        ref.read(appLockProvider.notifier).hidden();
       case AppLifecycleState.inactive:
         break; // notification shade, app switcher: still on screen
     }
@@ -193,6 +198,14 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     ref.listen(settingsProvider.select((s) => s.keepConnected), (_, _) => _background.settingsChanged());
     ref.listen(settingsProvider.select((s) => s.pushEnabled), (_, _) => unawaited(_push.settingsChanged()));
     ref.listen(settingsProvider.select((s) => s.batterySaver), (_, l) => ref.read(powerControlProvider).level = l);
+    // Keeps the lock (and its screen-off subscription) alive from the start.
+    final locked = ref.watch(appLockProvider.select((s) => s.locked));
+    // The voice mode may start outside the app only once the app has been
+    // on screen unlocked in this process.
+    if (!locked && !_voiceAllowed) {
+      _voiceAllowed = true;
+      unawaited(ref.read(backgroundBridgeProvider).allowVoice());
+    }
     final p = AppColors.palette;
     final dark = p.brightness == Brightness.dark;
     final theme = buildAppTheme(p);
@@ -215,6 +228,8 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
         themeMode: dark ? ThemeMode.dark : ThemeMode.light,
         themeAnimationDuration: Duration.zero,
         home: PushScope(controller: _push, child: AppShell(key: _shell)),
+        // The app lock covers the navigator: routes, dialogs and sheets.
+        builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
       ),
     );
   }

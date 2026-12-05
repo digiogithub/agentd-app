@@ -707,7 +707,10 @@ abstract class SessionsRepository {
   /// Copies an image to the host and returns its absolute remote path, to be
   /// written in a prompt: through the daemon when it offers op upload (its
   /// uploads dir), else over the shell (private cache dir of the app, mode
-  /// 0600). [extension] is without the dot (`png`, `jpg`).
+  /// 0600). [extension] is without the dot (`png`, `jpg`); the bytes decide
+  /// ([imageExtensionOf]): the picker may re-encode a `.png` as JPEG and the
+  /// daemon checks the signature. Throws a [StateError] with a Spanish reason
+  /// ([unsupportedImageReason]) for anything but PNG, JPEG, GIF and WebP.
   Future<String> uploadImage(
     AgentSession s,
     Uint8List bytes, {
@@ -1065,6 +1068,31 @@ class PushOpen {
   int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user, lease, resource, cause);
 }
 
+/// Extension of an image from its signature: `png`, `jpg`, `gif` or `webp`;
+/// null for anything else (HEIC, not an image).
+String? imageExtensionOf(List<int> b) {
+  bool at(int o, List<int> sig) => b.length >= o + sig.length && [for (var i = 0; i < sig.length; i++) b[o + i] == sig[i]].every((x) => x);
+  if (at(0, const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return 'png';
+  if (at(0, const [0xFF, 0xD8, 0xFF])) return 'jpg';
+  if (at(0, 'GIF87a'.codeUnits) || at(0, 'GIF89a'.codeUnits)) return 'gif';
+  if (at(0, 'RIFF'.codeUnits) && at(8, 'WEBP'.codeUnits)) return 'webp';
+  return null;
+}
+
+/// HEIC / HEIF (an ISO BMFF `ftyp` box with a HEIF brand), the iPhone's
+/// default photo format.
+bool isHeicImage(List<int> b) {
+  if (b.length < 12 || String.fromCharCodes(b.sublist(4, 8)) != 'ftyp') return false;
+  return const {'heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'}.contains(String.fromCharCodes(b.sublist(8, 12)));
+}
+
+/// Why [b] cannot be sent to an agent (Spanish), or null when it can.
+String? unsupportedImageReason(List<int> b) {
+  if (imageExtensionOf(b) != null) return null;
+  if (isHeicImage(b)) return 'las fotos HEIC no se pueden enviar; usa PNG, JPEG, GIF o WebP (en iPhone: Ajustes > Cámara > Formatos > Más compatible)';
+  return 'formato de imagen no admitido; usa PNG, JPEG, GIF o WebP';
+}
+
 /// Push registrations of this device on the hosts' daemons (ops
 /// `push_register` / `push_unregister`).
 abstract class PushRepository {
@@ -1076,6 +1104,86 @@ abstract class PushRepository {
 
   /// Removes [token] from [hostId]; best effort, never throws.
   Future<void> unregister(String hostId, {required String token});
+}
+
+// ---------------------------------------------------------------------------
+// App lock: a 6-digit PIN (stored hashed) and, optionally, the platform's
+// biometrics. The app asks for it at start, when the screen turns off and
+// after a minute in the background (docs/plan.md "App lock").
+// ---------------------------------------------------------------------------
+
+/// Digits of the app lock PIN.
+const int kAppLockPinLength = 6;
+
+/// How long the next PIN try waits after [failures] wrong ones in a row:
+/// four free tries, then 30 s, 1 min, 5 min, 15 min and 1 h from the ninth.
+Duration pinRetryDelay(int failures) => switch (failures) {
+  < 5 => Duration.zero,
+  5 => const Duration(seconds: 30),
+  6 => const Duration(minutes: 1),
+  7 => const Duration(minutes: 5),
+  8 => const Duration(minutes: 15),
+  _ => const Duration(hours: 1),
+};
+
+/// True for exactly [kAppLockPinLength] ASCII digits.
+bool validAppLockPin(String pin) => pin.length == kAppLockPinLength && RegExp(r'^[0-9]+$').hasMatch(pin);
+
+/// What the platform offers for biometric unlock.
+enum BiometricKind { none, fingerprint, face, other }
+
+/// The app lock as stored on this device.
+class AppLockStatus {
+  const AppLockStatus({this.enabled = false, this.biometrics = false, this.failures = 0, this.retryAt});
+
+  /// A PIN is set: the app locks.
+  final bool enabled;
+
+  /// Biometrics may unlock too (the PIN always works).
+  final bool biometrics;
+
+  /// Wrong PINs in a row (reset by a right one).
+  final int failures;
+
+  /// No PIN is checked before this time (too many wrong ones).
+  final DateTime? retryAt;
+}
+
+/// The answer to a PIN.
+class PinCheck {
+  const PinCheck({required this.ok, this.failures = 0, this.retryAt});
+  final bool ok;
+
+  /// Wrong PINs in a row after this one.
+  final int failures;
+
+  /// Set when the next try has to wait (also when this one was refused
+  /// without being checked).
+  final DateTime? retryAt;
+}
+
+/// Where the app lock lives (secure storage on devices). Never logs a PIN.
+abstract class AppLockRepository {
+  Future<AppLockStatus> status();
+
+  /// Sets (or replaces) the PIN and turns the lock on.
+  Future<void> setPin(String pin, {required bool biometrics});
+
+  /// Checks [pin]; wrong ones count and, from the fifth, make the next try
+  /// wait. During a wait the PIN is not checked.
+  Future<PinCheck> checkPin(String pin);
+
+  Future<void> setBiometrics(bool on);
+
+  /// Turns the lock off and forgets the PIN.
+  Future<void> disable();
+
+  /// The biometrics this device can use now (none when not enrolled).
+  Future<BiometricKind> biometricKind();
+
+  /// Shows the platform's biometric prompt; true when it succeeded. Never
+  /// throws (an error or a cancel is false).
+  Future<bool> authenticate(String reason);
 }
 
 enum ProvisionStep { download, verify, install, service, hcListener, mcp, cli }

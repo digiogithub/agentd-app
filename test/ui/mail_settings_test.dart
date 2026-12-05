@@ -68,7 +68,8 @@ void main() {
       await pumpUi(tester, const Scaffold(body: SettingsScreen()), height: 1100);
       expect(find.text('Ajustes'), findsOneWidget);
       expect(find.text('Un agente espera respuesta'), findsOneWidget);
-      expect(find.text('Activado'), findsOneWidget);
+      expect(find.text('Bloqueo de la app'), findsOneWidget);
+      expect(find.text('Desactivado'), findsOneWidget); // no PIN on the fakes
 
       final exit = find.bySemanticsLabel('Una sesión se cierra');
       expect(tester.getSemantics(exit), isSemantics(isToggled: false));

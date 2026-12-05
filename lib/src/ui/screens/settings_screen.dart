@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/contracts.dart';
 import '../../platform/background.dart' show VoiceStart;
+import '../app_lock.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import '../widgets/dictation/dictation_providers.dart';
+import 'app_lock_settings_screen.dart';
 import 'devices_screen.dart';
 import 'team_screen.dart';
 
@@ -213,27 +215,13 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 group([
                   link('Claves SSH', '1 ed25519', () => _showKey(context, ref)),
-                  Semantics(
-                    container: true,
-                    toggled: s.biometricApprove,
-                    button: true,
-                    label: 'Pedir huella para aprobar',
-                    excludeSemantics: true,
-                    child: InkWell(
-                      onTap: () => n.update((x) => x.copyWith(biometricApprove: !x.biometricApprove)),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 52),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: Row(
-                          children: [
-                            Expanded(child: Text('Pedir huella para aprobar', style: AppFonts.inter(size: 14.5))),
-                            Text(
-                              s.biometricApprove ? 'Activado' : 'Desactivado',
-                              style: AppFonts.inter(size: 12.5, weight: FontWeight.w600, color: s.biometricApprove ? AppColors.success : AppColors.muted),
-                            ),
-                          ],
-                        ),
-                      ),
+                  KeyedSubtree(
+                    key: const ValueKey('app-lock-row'),
+                    child: link(
+                      'Bloqueo de la app',
+                      appLockSummary(ref.watch(appLockProvider), ref.watch(biometricKindProvider).value ?? BiometricKind.none),
+                      () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AppLockSettingsScreen())),
+                      divider: false,
                     ),
                   ),
                 ]),

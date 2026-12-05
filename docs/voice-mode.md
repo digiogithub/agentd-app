@@ -6,6 +6,10 @@ agents, all through the headphones with Google's own speech engines.
 
 ## How the driver uses it
 
+- Needs the app first (1.21.0): until the app has been on screen unlocked (app lock off, or PIN /
+  biometrics passed) in this process, the launcher and a stale "Hablar" refuse (`VoiceService.allowed`,
+  set by Dart through `allowVoice` on `agentd/background`; toast "Abre agentd (y desbloquéala) antes de
+  usar el modo voz"). Once allowed it keeps working with the app locked or the screen off.
 - Start: the launcher icon **"agentd voz"** (also "Hey Google, abre agentd voz"), or Ajustes > Modo
   voz > Activar. A notification "agentd · modo voz" stays while it runs, with **Hablar** and
   **Salir** (also on the lock screen).
