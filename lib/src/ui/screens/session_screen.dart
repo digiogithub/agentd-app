@@ -12,6 +12,7 @@ import '../terminate.dart';
 import '../theme.dart';
 import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
+import 'agent_questions_screen.dart';
 import 'chat_tab.dart';
 import 'mailbox_screen.dart';
 import 'team_join_sheet.dart';
@@ -147,6 +148,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
+                      if (_hasChat && _tab == SessionTab.chat) AgentQuestionsBadge(hostId: s.hostId, name: s.name),
                       StatusPill.status(s.status),
                       const SizedBox(width: 8),
                       if (_tab == SessionTab.terminal) ...[

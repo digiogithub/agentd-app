@@ -250,6 +250,48 @@ final queuesProvider = StreamProvider.autoDispose.family<List<WorkQueue>, String
 /// The work dashboard of one host (tasks and open questions of its agents).
 final boardProvider = StreamProvider.family<HostBoard, String>((ref, hostId) => ref.watch(boardRepositoryProvider).watch(hostId));
 
+typedef AgentRef = ({String host, String name});
+
+/// What one agent asks of the user: its open mailbox questions (board) and
+/// its team asks waiting for the user's decision as owner. Not terminal
+/// menus (the chat shows them), blocked tasks or asks to review.
+class AgentQuestions {
+  const AgentQuestions({this.session, this.questions = const [], this.asks = const []});
+
+  /// The agent on the board (null while unknown or off the board).
+  final BoardSession? session;
+  final List<AgentQuestion> questions;
+  final List<TeamAsk> asks;
+
+  int get count => questions.length + asks.length;
+}
+
+/// The team asks of [AgentRef] waiting for this user as owner, over every
+/// team of its host (`from` = `user/session` with this host's team user). Empty
+/// when the host has no team or the reads fail.
+final agentTeamAsksProvider = FutureProvider.autoDispose.family<List<TeamAsk>, AgentRef>((ref, k) async {
+  final List<TeamStatus> teams;
+  try {
+    teams = await ref.watch(teamStatusProvider(k.host).future);
+  } catch (_) {
+    return const [];
+  }
+  final out = <TeamAsk>[];
+  for (final t in teams) {
+    try {
+      final l = await ref.watch(teamAsksProvider((host: k.host, team: t.team)).future);
+      out.addAll(l.owner.where((a) => a.fromUser == t.user && a.fromSession == k.name));
+    } catch (_) {}
+  }
+  return out;
+}, retry: (_, _) => null);
+
+final agentQuestionsProvider = Provider.autoDispose.family<AgentQuestions, AgentRef>((ref, k) {
+  final session = ref.watch(boardProvider(k.host)).value?.sessions.where((s) => s.name == k.name).firstOrNull;
+  final asks = ref.watch(agentTeamAsksProvider(k)).value ?? const <TeamAsk>[];
+  return AgentQuestions(session: session, questions: session?.questions ?? const [], asks: asks);
+});
+
 /// The devices paired with a host (Ajustes > Dispositivos); read again every
 /// time the screen opens and after a revoke (`ref.invalidate`).
 /// No automatic retry: a failure is shown with its own "Reintentar".

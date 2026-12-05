@@ -242,7 +242,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
     final canOperate = ref.watch(hostConfigProvider(w.hostId))?.canOperate ?? true;
     switch (w) {
       case QuestionWaiting(:final question):
-        return _WaitingCard(
+        return PanelWaitingCard(
           key: ValueKey('panel-question-${w.hostId}-${question.id}'),
           name: w.name,
           hostName: hostName,
@@ -261,7 +261,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
       case MenuWaiting(:final session, :final pending):
         final busy = _busy.contains(session.key);
         final permission = isPermission(pending) && canOperate;
-        return _WaitingCard(
+        return PanelWaitingCard(
           key: ValueKey('panel-menu-${session.key}'),
           name: w.name,
           hostName: hostName,
@@ -304,7 +304,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
                 ],
         );
       case BlockedWaiting(:final task):
-        return _WaitingCard(
+        return PanelWaitingCard(
           key: ValueKey('panel-blocked-${w.session.key}-${task.id}'),
           name: w.name,
           hostName: hostName,
@@ -350,8 +350,9 @@ class _Counter extends StatelessWidget {
   );
 }
 
-class _WaitingCard extends StatelessWidget {
-  const _WaitingCard({super.key, required this.name, required this.hostName, required this.kind, required this.since, required this.text, this.note, required this.actions});
+/// A card of something an agent waits for (Panel, an agent's questions).
+class PanelWaitingCard extends StatelessWidget {
+  const PanelWaitingCard({super.key, required this.name, required this.hostName, required this.kind, required this.since, required this.text, this.note, required this.actions});
   final String name;
   final String hostName;
   final String kind;

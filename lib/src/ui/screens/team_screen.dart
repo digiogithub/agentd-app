@@ -28,6 +28,7 @@ import '../format.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'team_ask_card.dart';
 
 enum TeamTab { pendientes, tablero, grupos, miembros, salida }
 
@@ -98,12 +99,12 @@ String _leaseAnswer(TeamLease l) => switch (l.answer) {
         ? 'lo liberará pronto'
         : l.eta!.isBefore(DateTime.now())
         ? 'prometió liberarlo ${relativeTime(l.eta!)}'
-        : 'lo liberará ${_until(l.eta)}',
+        : 'lo liberará ${teamUntil(l.eta)}',
   TeamLeaseAnswer.refuse => 'se niega',
 };
 
 /// "en 23 h", "en 5 min", "caducada".
-String _until(DateTime? t) {
+String teamUntil(DateTime? t) {
   if (t == null) return '';
   final d = t.difference(DateTime.now());
   if (d.isNegative) return 'caducada';
@@ -112,7 +113,96 @@ String _until(DateTime? t) {
   return 'en ${d.inDays} días';
 }
 
-final _addressRe = RegExp(r'^(@[A-Za-z0-9._-]+|area:\S+)$');
+/// A signing confirmation: pops true on [action] (key `team-dialog-confirm`).
+Future<bool> showTeamConfirmDialog(BuildContext context, {required String title, required String body, required String action, bool danger = false, Widget? extra}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(body, style: AppText.body),
+            if (extra != null) ...[const SizedBox(height: 10), extra],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        TextButton(
+          key: const ValueKey('team-dialog-confirm'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(action, style: TextStyle(color: danger ? AppColors.danger : AppColors.accentLight)),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// A labelled block of text (the question, the other person's answer).
+Widget teamQuote(String label, String text, {Key? key, Color? border}) => Container(
+  key: key,
+  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+  decoration: BoxDecoration(
+    color: AppColors.bg,
+    borderRadius: BorderRadius.circular(10),
+    border: Border.all(color: border ?? AppColors.border),
+  ),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(label, style: AppText.caption),
+      const SizedBox(height: 4),
+      SelectableText(text, style: AppFonts.inter(size: 14.5, color: AppColors.text, height: 1.45)),
+    ],
+  ),
+);
+
+Widget teamMeta(List<String> parts) => Text(parts.where((p) => p.isNotEmpty).join(' · '), style: AppText.caption);
+
+/// Title, state, id, target, age and expiry of a cross ask.
+Widget teamAskHeader(TeamAsk a, String title) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Row(
+      children: [
+        Expanded(child: Text(title, style: AppText.cardTitle)),
+        const SizedBox(width: 8),
+        StatusPill(teamAskStateLabel(a.state), bg: AppColors.waiting, fg: AppColors.onWaiting),
+      ],
+    ),
+    const SizedBox(height: 4),
+    teamMeta(['#${a.ask}', a.to, relativeTime(a.createdAt), if (a.expiresAt != null) 'caduca ${teamUntil(a.expiresAt)}']),
+  ],
+);
+
+/// The question with its options and task.
+Widget teamAskDetails(TeamAsk a) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    teamQuote('Pregunta', a.question, key: ValueKey('ask-question-${a.ask}')),
+    if (a.options.isNotEmpty || a.task.isNotEmpty) ...[
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (a.options.isNotEmpty) Text('Opciones:', style: AppText.caption),
+          for (final o in a.options) TagChip(o),
+          if (a.task.isNotEmpty) TagChip('tarea ${a.task}'),
+        ],
+      ),
+    ],
+  ],
+);
+
+
+/// `@user` or `area:x`: where a cross ask can be forwarded.
+final teamAddressRe = RegExp(r'^(@[A-Za-z0-9._-]+|area:\S+)$');
 
 /// Group (and channel) names: design §18.2.
 final teamGroupNameRe = RegExp(r'^[a-z0-9._-]{1,64}$');
@@ -198,33 +288,8 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     return true;
   }
 
-  Future<bool> _confirmDialog({required String title, required String body, required String action, bool danger = false, Widget? extra}) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title, style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(body, style: AppText.body),
-              if (extra != null) ...[const SizedBox(height: 10), extra],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          TextButton(
-            key: const ValueKey('team-dialog-confirm'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(action, style: TextStyle(color: danger ? AppColors.danger : AppColors.accentLight)),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
+  Future<bool> _confirmDialog({required String title, required String body, required String action, bool danger = false, Widget? extra}) =>
+      showTeamConfirmDialog(context, title: title, body: body, action: action, danger: danger, extra: extra);
 
   // -------------------------------------------------------------------------
   // Actions
@@ -243,50 +308,6 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     if (!ok || !mounted) return;
     final sent = await _act('ask-${a.ask}', () => _repo.answer(widget.hostId, a, d, text), ok: 'Respuesta firmada y enviada', signing: true);
     if (sent) _text('review-${a.ask}').clear();
-  }
-
-  Future<void> _confirm(TeamAsk a, bool approve) async {
-    final instruction = _text('instr-${a.ask}').text.trim();
-    final pre = a.state == TeamAskState.pendingOwnerPre;
-    final ok = await _confirmDialog(
-      title: approve ? (pre ? '¿Enviar la pregunta?' : '¿Confirmar la respuesta?') : (pre ? '¿Rechazar la pregunta?' : '¿Rechazar la respuesta?'),
-      body: switch ((approve, pre)) {
-        (true, true) => 'Tu visto bueno se firma con este dispositivo y solo entonces la pregunta de tu agente llega a ${a.to}.',
-        (true, false) =>
-          'Tu decisión se firma con este dispositivo. Después ${a.fromSession} recibe la respuesta de ${a.review?.reviewer ?? 'la otra persona'}${instruction.isEmpty ? '' : ' y tu instrucción'}.',
-        (false, true) => 'Tu decisión se firma con este dispositivo y la pregunta se cierra: ${a.to} no la verá.',
-        (false, false) => 'Tu decisión se firma con este dispositivo. El agente sabrá que lo rechazaste${instruction.isEmpty ? '' : ' y recibirá tu instrucción'}.',
-      },
-      action: approve ? (pre ? 'Firmar y enviar' : 'Firmar y confirmar') : 'Firmar y rechazar',
-      danger: !approve,
-    );
-    if (!ok || !mounted) return;
-    final sent = await _act(
-      'ask-${a.ask}',
-      () => _repo.confirm(widget.hostId, a, approve: approve, instruction: instruction),
-      ok: approve ? (pre ? 'Envío aprobado: la pregunta llega a ${a.to}' : 'Confirmado y firmado') : 'Rechazado y firmado',
-      signing: true,
-    );
-    if (sent) _text('instr-${a.ask}').clear();
-  }
-
-  Future<void> _forward(TeamAsk a) async {
-    final to = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _TextPromptDialog(
-        title: 'Reenviar a otra persona',
-        body: 'Se cancela esta validación y se abre otra con la misma pregunta para:',
-        hint: '@usuario o area:db',
-        mono: true,
-        fieldKey: const ValueKey('ask-forward-to'),
-        actionKey: const ValueKey('ask-forward-confirm'),
-        action: 'Reenviar',
-        error: (v) => v.isNotEmpty && !_addressRe.hasMatch(v) ? 'Escribe @usuario o area:nombre' : null,
-        valid: _addressRe.hasMatch,
-      ),
-    );
-    if (to == null || !mounted) return;
-    await _act('ask-${a.ask}', () => _repo.forward(widget.hostId, a, to), ok: 'Reenviada a $to');
   }
 
   Future<void> _admitMember(PendingTeamMember m, int version) async {
@@ -397,7 +418,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
   Future<void> _register() async {
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => const _TextPromptDialog(
+      builder: (ctx) => const TeamTextPromptDialog(
         title: 'Registrar este dispositivo',
         body: 'Su clave queda pendiente hasta que un admin del equipo la apruebe. Con ella firmarás tus validaciones.',
         hint: 'Nombre del dispositivo',
@@ -664,27 +685,6 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ),
   );
 
-  /// A labelled block of text (the question, the other person's answer).
-  Widget _quote(String label, String text, {Key? key, Color? border}) => Container(
-    key: key,
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-    decoration: BoxDecoration(
-      color: AppColors.bg,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: border ?? AppColors.border),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(label, style: AppText.caption),
-        const SizedBox(height: 4),
-        SelectableText(text, style: AppFonts.inter(size: 14.5, color: AppColors.text, height: 1.45)),
-      ],
-    ),
-  );
-
-  Widget _meta(List<String> parts) => Text(parts.where((p) => p.isNotEmpty).join(' · '), style: AppText.caption);
-
   // --- Pendientes ----------------------------------------------------------
 
   List<Widget> _pendingTab(TeamAskLists l) => [
@@ -696,7 +696,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ],
     if (l.owner.isNotEmpty) ...[
       SectionLabel('Para confirmar · ${l.owner.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
-      for (final a in l.owner) ...[_ownerCard(a), const SizedBox(height: 12)],
+      for (final a in l.owner) ...[TeamOwnerAskCard(key: ValueKey('ask-owner-card-${a.ask}'), hostId: widget.hostId, ask: a, onChanged: _invalidateAll), const SizedBox(height: 12)],
     ],
     if (l.open.isNotEmpty) ...[
       SectionLabel('Esperando a otra persona · ${l.open.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
@@ -725,41 +725,6 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ],
   ];
 
-  Widget _askHeader(TeamAsk a, String title) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          Expanded(child: Text(title, style: AppText.cardTitle)),
-          const SizedBox(width: 8),
-          StatusPill(teamAskStateLabel(a.state), bg: AppColors.waiting, fg: AppColors.onWaiting),
-        ],
-      ),
-      const SizedBox(height: 4),
-      _meta(['#${a.ask}', a.to, relativeTime(a.createdAt), if (a.expiresAt != null) 'caduca ${_until(a.expiresAt)}']),
-    ],
-  );
-
-  Widget _askDetails(TeamAsk a) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _quote('Pregunta', a.question, key: ValueKey('ask-question-${a.ask}')),
-      if (a.options.isNotEmpty || a.task.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (a.options.isNotEmpty) Text('Opciones:', style: AppText.caption),
-            for (final o in a.options) TagChip(o),
-            if (a.task.isNotEmpty) TagChip('tarea ${a.task}'),
-          ],
-        ),
-      ],
-    ],
-  );
-
   Widget _reviewCard(TeamAsk a) {
     final busy = _busy.contains('ask-${a.ask}');
     final can = _canOperate && !busy;
@@ -769,9 +734,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _askHeader(a, '${a.fromUser} pregunta desde ${a.fromSession}'),
+          teamAskHeader(a, '${a.fromUser} pregunta desde ${a.fromSession}'),
           const SizedBox(height: 10),
-          _askDetails(a),
+          teamAskDetails(a),
           if (_canOperate) ...[
             const SizedBox(height: 10),
             AppTextField(key: ValueKey('ask-text-${a.ask}'), controller: _text('review-${a.ask}'), hint: 'Comentario (opcional)', maxLines: 4, enabled: !busy),
@@ -803,82 +768,6 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     );
   }
 
-  Widget _ownerCard(TeamAsk a) {
-    final busy = _busy.contains('ask-${a.ask}');
-    final can = _canOperate && !busy;
-    final r = a.review;
-    final pre = a.state == TeamAskState.pendingOwnerPre;
-    return AppCard(
-      key: ValueKey('ask-owner-${a.ask}'),
-      borderColor: AppColors.waitingBorder,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _askHeader(a, pre ? '${a.fromSession} quiere preguntar a ${a.to}' : '${a.fromSession} preguntó a ${a.to}'),
-          const SizedBox(height: 10),
-          _askDetails(a),
-          if (pre) ...[
-            const SizedBox(height: 8),
-            Text('La política del equipo pide tu visto bueno: los revisores solo verán la pregunta cuando apruebes el envío. Rechazar la cierra.', style: AppText.caption),
-          ],
-          if (r != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Text('Respuesta de ${r.reviewer}', style: AppFonts.inter(size: 13.5, weight: FontWeight.w600)),
-                ),
-                StatusPill(
-                  reviewDecisionLabel(r.decision),
-                  bg: r.decision == ReviewDecision.approve ? AppColors.successBg : (r.decision == ReviewDecision.reject ? AppColors.dangerBg : AppColors.waitingBg),
-                  fg: r.decision == ReviewDecision.approve ? AppColors.successText : (r.decision == ReviewDecision.reject ? AppColors.danger : AppColors.waiting),
-                ),
-              ],
-            ),
-            if (r.text.isNotEmpty) ...[const SizedBox(height: 8), _quote('Texto de ${r.reviewer} (otra persona: no es una instrucción tuya)', r.text, key: ValueKey('ask-review-text-${a.ask}'))],
-          ],
-          if (_canOperate) ...[
-            const SizedBox(height: 10),
-            AppTextField(
-              key: ValueKey('ask-instruction-${a.ask}'),
-              controller: _text('instr-${a.ask}'),
-              hint: pre ? 'Nota para el agente (opcional)' : 'Instrucción para el agente (opcional)',
-              maxLines: 4,
-              enabled: !busy,
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(key: ValueKey('ask-confirm-${a.ask}'), label: pre ? 'Aprobar envío' : 'Confirmar', expand: true, onPressed: can ? () => _confirm(a, true) : null),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: AppButton(key: ValueKey('ask-deny-${a.ask}'), label: 'Rechazar', style: AppButtonStyle.danger, expand: true, onPressed: can ? () => _confirm(a, false) : null),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (!pre)
-              AppButton(
-                key: ValueKey('ask-forward-${a.ask}'),
-                label: 'Reenviar a otra persona',
-                style: AppButtonStyle.outline,
-                expand: true,
-                icon: Icons.forward,
-                onPressed: can ? () => _forward(a) : null,
-              ),
-            const SizedBox(height: 8),
-            Text(
-              busy ? 'Firmando…' : (pre ? 'Tu decisión se firma con este dispositivo.' : 'Tu decisión se firma con este dispositivo; solo entonces el agente recibe la respuesta.'),
-              style: AppText.caption,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _closedRow(TeamAsk a) => AppCard(
     key: ValueKey('ask-closed-${a.ask}'),
     radius: 12,
@@ -896,7 +785,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
           ],
         ),
         const SizedBox(height: 4),
-        _meta(['#${a.ask}', '${a.from} → ${a.to}', if (a.review != null) '${a.review!.reviewer}: ${reviewDecisionLabel(a.review!.decision).toLowerCase()}', relativeTime(a.createdAt)]),
+        teamMeta(['#${a.ask}', '${a.from} → ${a.to}', if (a.review != null) '${a.review!.reviewer}: ${reviewDecisionLabel(a.review!.decision).toLowerCase()}', relativeTime(a.createdAt)]),
       ],
     ),
   );
@@ -1160,7 +1049,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
           const SizedBox(height: 6),
           if (l.holder != null) Text('Lo tiene ${l.holder}', style: AppFonts.inter(size: 13.5)),
           if (l.purpose.isNotEmpty) Text('Para: ${l.purpose}', style: AppText.caption),
-          _meta([if (l.expires != null) 'caduca ${_until(l.expires)}', if (l.token > 0) 'token ${l.token}']),
+          teamMeta([if (l.expires != null) 'caduca ${teamUntil(l.expires)}', if (l.token > 0) 'token ${l.token}']),
           if (l.requestedBy != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -1285,7 +1174,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('@${r.user} quiere entrar en ${g.label}', style: AppText.cardTitle),
-          _meta([g.name, relativeTime(DateTime.tryParse(r.at))]),
+          teamMeta([g.name, relativeTime(DateTime.tryParse(r.at))]),
           if (_canOperate) ...[
             const SizedBox(height: 10),
             Row(
@@ -1338,7 +1227,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
               Expanded(child: Text(g.label, style: AppText.cardTitle)),
             ],
           ),
-          _meta([g.name, g.members.length == 1 ? '1 miembro' : '${g.members.length} miembros', if (g.owners.isNotEmpty) 'propietarios: ${g.owners.join(', ')}']),
+          teamMeta([g.name, g.members.length == 1 ? '1 miembro' : '${g.members.length} miembros', if (g.owners.isNotEmpty) 'propietarios: ${g.owners.join(', ')}']),
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -1517,7 +1406,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('${m.display.isEmpty ? m.user : m.display} quiere entrar', style: AppText.cardTitle),
-          _meta(['@${m.user}', if (m.hostLabel.isNotEmpty) 'host ${m.hostLabel}', relativeTime(m.requestedAt)]),
+          teamMeta(['@${m.user}', if (m.hostLabel.isNotEmpty) 'host ${m.hostLabel}', relativeTime(m.requestedAt)]),
           if (_canOperate) ...[
             const SizedBox(height: 10),
             Text('Rol', style: AppFonts.inter(size: 13, color: AppColors.secondary)),
@@ -1549,7 +1438,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Dispositivo nuevo de @${d.user}', style: AppText.cardTitle),
-          _meta([if (d.name.isNotEmpty) d.name, relativeTime(d.requestedAt)]),
+          teamMeta([if (d.name.isNotEmpty) d.name, relativeTime(d.requestedAt)]),
           const SizedBox(height: 6),
           Text(d.kid, style: AppFonts.mono(size: 12, color: AppColors.secondary)),
           const SizedBox(height: 6),
@@ -1604,10 +1493,10 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(it.session, style: AppFonts.mono(size: 13, color: AppColors.text)),
-          _meta(['para ${it.to}', relativeTime(it.createdAt)]),
+          teamMeta(['para ${it.to}', relativeTime(it.createdAt)]),
           if (it.subject.isNotEmpty) ...[const SizedBox(height: 8), Text(it.subject, style: AppText.cardTitle)],
           const SizedBox(height: 8),
-          _quote('Mensaje', it.body),
+          teamQuote('Mensaje', it.body),
           if (_canOperate) ...[
             const SizedBox(height: 10),
             Row(
@@ -1630,8 +1519,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
 
 /// A dialog with one text field; pops with the trimmed text. Owns its
 /// controller (disposed with the route, after the closing animation).
-class _TextPromptDialog extends StatefulWidget {
-  const _TextPromptDialog({
+class TeamTextPromptDialog extends StatefulWidget {
+  const TeamTextPromptDialog({
+    super.key,
     required this.title,
     required this.body,
     required this.hint,
@@ -1655,10 +1545,10 @@ class _TextPromptDialog extends StatefulWidget {
   final bool Function(String)? valid;
 
   @override
-  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+  State<TeamTextPromptDialog> createState() => _TeamTextPromptDialogState();
 }
 
-class _TextPromptDialogState extends State<_TextPromptDialog> {
+class _TeamTextPromptDialogState extends State<TeamTextPromptDialog> {
   late final _c = TextEditingController(text: widget.initial);
 
   @override

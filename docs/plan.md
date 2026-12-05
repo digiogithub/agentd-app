@@ -354,6 +354,15 @@ https://claude.ai/artifact/187awNfuofy4KQZ2zYBLSG (Panel, answer sheet, agent ta
   `test/data/board_repository_test.dart` (fake daemon), `test/ui/panel_screen_test.dart`.
 - Not done: push notifications (AGED-US-0047 / 0048, through agentd-relay), the unread mail
   count of the board (`HostBoard.unreadHuman` is carried but not drawn).
+- Questions of one agent (1.20.0, 2026-12-05, asked by José through agentd #2898, confirmed in
+  #2900; same contract as the desktop, no daemon change): `agentQuestionsProvider((host, name))` =
+  the session's `board.sessions[name].questions` + `agentTeamAsksProvider`, the owner asks
+  (`pending_owner`, `pending_owner_pre`) of every team of the host whose `from` is
+  `<that team's user>/<session>`. `AgentQuestionsBadge` in the chat header (hidden at zero,
+  semantics "N preguntas pendientes") opens `AgentQuestionsScreen`: `PanelWaitingCard` +
+  `showQuestionSheet` for questions, `TeamOwnerAskCard` (extracted from Equipo > Pendientes into
+  `team_ask_card.dart`, with the shared `teamAskHeader` / `teamAskDetails` / `teamQuote` /
+  `showTeamConfirmDialog`) for asks. Relay scopes as in the Panel and Equipo (view only reads).
 
 ## Push notifications (FCM)
 

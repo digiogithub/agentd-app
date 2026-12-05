@@ -112,6 +112,14 @@ them (assigning a backlog note asks the daemon to add that one task). Hosts whos
 Relay devices follow their scope: `view` reads the Panel but can not answer or write; questions
 are only shown to owner devices (the daemon filters them).
 
+**Questions of one agent.** A question push opens the agent's chat; its header then shows an icon
+with how many questions of that agent wait for you: its open mailbox questions and its team asks
+waiting for your decision as owner (terminal menus already show in the chat, blocked tasks and
+asks to review stay in the Panel and Equipo). Tapping it opens **Preguntas de <agente>** with the
+same question cards (answered with the Panel's sheet) and owner cards (Confirmar / Rechazar /
+Reenviar) as Equipo; answering the last one leaves the screen empty, and **Abrir chat** goes back.
+The Panel does not change.
+
 ## Push notifications
 
 With the app closed or disconnected, a host can still tell the phone that an agent needs a
