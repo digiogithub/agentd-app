@@ -70,6 +70,23 @@ void main() {
   test('page keys map to their escape sequences', () {
     expect(String.fromCharCodes(keyBytes('pgup')!), '\x1b[5~');
     expect(String.fromCharCodes(keyBytes('pgdown')!), '\x1b[6~');
-    expect(terminalKeys.map((k) => k.name), containsAll(['pgup', 'pgdown']));
+    expect(String.fromCharCodes(keyBytes('home')!), '\x1b[H');
+    expect(String.fromCharCodes(keyBytes('end')!), '\x1b[F');
+    expect(terminalKeys.map((k) => k.name), containsAll(['esc', 'tab', 'ctrl', 'alt', 'altgr', 'home', 'end', 'pgup', 'pgdown', 'up', 'down', 'left', 'right']));
+  });
+
+  test('modifiers on a typed character', () {
+    expect(applyModifiers('c', ctrl: true), '\x03');
+    expect(applyModifiers('C', ctrl: true), '\x03');
+    expect(applyModifiers('[', ctrl: true), '\x1b');
+    expect(applyModifiers(' ', ctrl: true), '\x00');
+    expect(applyModifiers('?', ctrl: true), '\x7f');
+    expect(applyModifiers('x', alt: true), '\x1bx');
+    expect(applyModifiers('c', ctrl: true, alt: true), '\x1b\x03');
+    expect(applyModifiers('2', altGr: true), '@');
+    expect(applyModifiers('e', altGr: true), '€');
+    expect(applyModifiers('ç', altGr: true), '}');
+    expect(applyModifiers('ñ', ctrl: true), 'ñ'); // no control character
+    expect(applyModifiers('ls', ctrl: true), 'ls'); // text is passed as is
   });
 }

@@ -74,6 +74,15 @@ bottom sends the text as a prompt to each picked agent at once.
   When prose was taken for code, the button next to copy shows the block as normal wrapped text
   (and back); copy still copies the original.
 
+## Terminal
+
+Tap the terminal to open the phone's keyboard; it types straight into the session. The key bar
+(Termux style) has `esc tab ctrl alt altgr inicio fin` and `← ↓ ↑ → pg↑ pg↓ ⏎`. ctrl, alt and
+altgr apply to the next key, from the bar or the keyboard (ctrl then `c` = ctrl-c); a long press
+locks one until tapped again. altgr follows the Spanish layout (`2` → `@`, `e` → `€`, `º` → `\`).
+Keys are written to the session's terminal directly, so ctrl-c always gets through. Observar is
+read-only.
+
 ## Panel (work dashboard)
 
 The first tab. It shows, across every connected host whose agentd has the

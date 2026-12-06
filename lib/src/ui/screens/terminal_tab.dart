@@ -1,5 +1,7 @@
 // Terminal view: the real PTY stream (agentd attach, zellij / tmux attach)
-// rendered by xterm, with a key bar, a line input and Interrumpir.
+// rendered by xterm, with a Termux-style key bar. Everything typed, from the
+// phone's keyboard or the bar, is written to the attached PTY as bytes, so
+// ctrl-c and the rest always reach the program whatever is on screen.
 
 import 'dart:async';
 import 'dart:convert';
@@ -57,10 +59,15 @@ class TerminalTab extends ConsumerStatefulWidget {
 
 class _TerminalTabState extends ConsumerState<TerminalTab> {
   late final Terminal _terminal = Terminal(maxLines: 5000, onOutput: _onTerminalOutput, onResize: _onResize);
-  final _input = TextEditingController();
   PtySession? _pty;
   StreamSubscription<String>? _sub;
-  bool _ctrl = false;
+
+  /// ctrl / alt / altgr from the bar: armed for the next key or locked.
+  final Map<TermModifier, ModState> _mods = {};
+
+  /// Set while a bar key is sent through the terminal (modifiers already
+  /// applied by xterm).
+  bool _fromBar = false;
   String? _error;
   int _generation = 0;
   Timer? _resizeTimer;
@@ -91,7 +98,6 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
     _resizeTimer?.cancel();
     _sub?.cancel();
     _pty?.close();
-    _input.dispose();
     super.dispose();
   }
 
@@ -131,10 +137,26 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
     if (mounted) setState(() => _error = e);
   }
 
-  // Keystrokes from the TerminalView (hardware / soft keyboard).
+  // Keystrokes from the TerminalView (hardware / soft keyboard) and the bar
+  // keys sent through [Terminal.keyInput]. An armed modifier changes the
+  // next typed character (ctrl + c from the phone's keyboard = ETX).
   void _onTerminalOutput(String data) {
     if (widget.observe) return;
-    _pty?.add(utf8.encode(data));
+    if (!_fromBar && _mods.values.any((m) => m != ModState.off)) {
+      data = applyModifiers(data, ctrl: _on(TermModifier.ctrl), alt: _on(TermModifier.alt), altGr: _on(TermModifier.altGr));
+      _releaseArmed();
+    }
+    _send(data);
+  }
+
+  void _send(String data) => _pty?.add(utf8.encode(data));
+
+  bool _on(TermModifier m) => (_mods[m] ?? ModState.off) != ModState.off;
+
+  /// After a key: armed modifiers go off, locked ones stay.
+  void _releaseArmed() {
+    if (!_mods.values.contains(ModState.armed)) return;
+    setState(() => _mods.removeWhere((_, v) => v == ModState.armed));
   }
 
   // Control mode: the PTY follows this view (the daemon gives the session the
@@ -155,55 +177,33 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
     pty.resize(size.$1, size.$2);
   }
 
-  // agentd translates abstract keys itself (cursor mode, profile submit);
-  // the other sources are raw PTYs.
-  bool get _raw => widget.session.source != SessionSource.agentd;
-
-  Future<void> _keys(List<String> keys) async {
-    if (_raw) {
-      if (widget.observe) return;
-      for (final k in keys) {
-        final b = keyBytes(k);
-        if (b != null) _pty?.add(b);
-      }
-      return;
-    }
-    try {
-      await ref.read(sessionsRepositoryProvider).keys(widget.session, keys);
-    } catch (_) {
-      if (mounted) showToast(context, 'No se pudieron enviar las teclas');
-    }
-  }
-
   void _onKey(TermKey k) {
-    if (k.name == 'ctrl') {
-      setState(() => _ctrl = !_ctrl);
+    if (widget.observe) return;
+    final m = k.modifier;
+    if (m != null) {
+      setState(() => _on(m) ? _mods.remove(m) : _mods[m] = ModState.armed);
       return;
     }
-    setState(() => _ctrl = false);
-    _keys([k.name]);
-  }
-
-  void _submitLine(String text) {
-    if (widget.observe) return;
-    if (_ctrl && RegExp(r'^[a-y]$', caseSensitive: false).hasMatch(text)) {
-      setState(() => _ctrl = false);
-      _keys(['ctrl-${text.toLowerCase()}']);
-    } else if (text.isNotEmpty) {
-      _pty?.add(utf8.encode('$text\r'));
-    } else {
-      _keys(['enter']);
-    }
-    _input.clear();
-  }
-
-  Future<void> _interrupt() async {
-    if (_raw) return _keys(['ctrl-c']);
+    final ctrl = _on(TermModifier.ctrl);
+    final alt = _on(TermModifier.alt);
+    _releaseArmed();
+    // Through the terminal: it knows the program's cursor and keypad modes.
+    _fromBar = true;
     try {
-      await ref.read(sessionsRepositoryProvider).interrupt(widget.session);
-    } catch (_) {
-      if (mounted) showToast(context, 'No se pudo interrumpir');
+      final key = k.key;
+      if (key == null || !_terminal.keyInput(key, ctrl: ctrl, alt: alt)) {
+        final b = keyBytes(k.name);
+        if (b != null) _send('${alt ? '\x1b' : ''}${String.fromCharCodes(b)}');
+      }
+    } finally {
+      _fromBar = false;
     }
+  }
+
+  void _onLock(TermKey k) {
+    final m = k.modifier;
+    if (widget.observe || m == null) return;
+    setState(() => _mods[m] = ModState.locked);
   }
 
   @override
@@ -253,34 +253,13 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              KeyBar(onKey: _onKey, ctrlArmed: _ctrl, enabled: control),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('terminal-input'),
-                      controller: _input,
-                      enabled: control,
-                      onSubmitted: _submitLine,
-                      textInputAction: TextInputAction.send,
-                      style: AppFonts.mono(size: 13, color: AppColors.text),
-                      decoration: AppTextField.decoration(
-                        hint: _ctrl ? 'ctrl + letra…' : 'Escribir en la terminal…',
-                        mono: true,
-                      ).copyWith(semanticCounterText: 'Escribir en la terminal'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  AppButton(label: 'Interrumpir', style: AppButtonStyle.danger, fontSize: 13, onPressed: control ? _interrupt : null),
-                ],
-              ),
+              KeyBar(onKey: _onKey, onLock: _onLock, modifiers: _mods, enabled: control),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: Text(
                   control
-                      ? 'Control: tus teclas llegan al agente y el PTY se ajusta a esta pantalla. Desliza el dedo o usa pg↑ / pg↓ para desplazarte.'
+                      ? 'Control: toca la terminal para abrir el teclado. ctrl, alt y altgr se suman a la siguiente tecla (mantén pulsado para fijarlos). Desliza el dedo o usa pg↑ / pg↓ para desplazarte.'
                       : 'Observar: solo lectura, nadie ve tus pulsaciones.',
                   style: AppFonts.inter(size: 11.5, color: AppColors.muted),
                 ),

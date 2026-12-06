@@ -56,12 +56,15 @@ void main() {
   });
 
   group('terminal', () {
-    testWidgets('streams the PTY, sends keys and interrupt', (tester) async {
+    testWidgets('streams the PTY and writes bar keys to it', (tester) async {
       final f = await pumpUi(tester, SessionScreen(session: _session('claude@webapp'), initialTab: SessionTab.terminal));
       await settle(tester);
       expect(find.byType(TerminalView), findsOneWidget);
       expect(f.sessions.calls.where((c) => c.method == 'terminal').single.arg, false);
-      expect(find.textContaining('Control: tus teclas llegan al agente y el PTY se ajusta a esta pantalla.'), findsOneWidget);
+      expect(find.textContaining('Control: toca la terminal para abrir el teclado.'), findsOneWidget);
+      // No line input nor Interrumpir: the phone's keyboard types in the terminal.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Interrumpir'), findsNothing);
       // Control mode: the PTY takes the view's size.
       final pty = f.sessions.ptys.single;
       expect(pty.resizes, isNotEmpty);
@@ -75,23 +78,56 @@ void main() {
       expect(pty.resizes.length, before + 1);
       expect(pty.resizes.last.$2, lessThan(pty.resizes[before - 1].$2));
 
-      await tester.tap(find.bySemanticsLabel('Escape'));
-      await tester.tap(find.bySemanticsLabel('Arriba'));
+      // Bar keys are bytes on the PTY, never the daemon's keys op (which
+      // may refuse while something is typed).
+      pty.written.clear();
+      for (final k in ['Escape', 'Tabulador', 'Arriba', 'Inicio', 'Fin', 'Página arriba', 'Página abajo', 'Intro']) {
+        await tester.tap(find.bySemanticsLabel(k));
+      }
       await tester.pump();
-      expect(f.sessions.calls.where((c) => c.method == 'keys').map((c) => c.arg).toList(), [
-        ['esc'],
-        ['up'],
-      ]);
+      expect(pty.written, ['\x1b', '\t', '\x1b[A', '\x1b[H', '\x1b[F', '\x1b[5~', '\x1b[6~', '\r']);
+      expect(f.sessions.calls.where((c) => c.method == 'keys'), isEmpty);
 
-      // Line input goes to the PTY with a CR.
-      await tester.enterText(find.byKey(const ValueKey('terminal-input')), 'ls');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
+      // ctrl + a bar key: xterm's modified sequence, then ctrl goes off.
+      pty.written.clear();
+      await tester.tap(find.bySemanticsLabel('Control'));
+      await tester.tap(find.bySemanticsLabel('Derecha'));
+      await tester.tap(find.bySemanticsLabel('Derecha'));
       await tester.pump();
-      expect(f.sessions.ptys.single.written, contains('ls\r'));
+      expect(pty.written, ['\x1b[1;5C', '\x1b[C']);
+    });
 
-      await tester.tap(find.text('Interrumpir'));
+    testWidgets('modifiers add to the next character typed on the keyboard', (tester) async {
+      final f = await pumpUi(tester, SessionScreen(session: _session('claude@webapp'), initialTab: SessionTab.terminal));
       await settle(tester);
-      expect(f.sessions.calls.where((c) => c.method == 'interrupt'), hasLength(1));
+      final pty = f.sessions.ptys.single;
+      await tester.tap(find.byType(TerminalView));
+      await tester.pump();
+      pty.written.clear();
+      // The phone's keyboard: one character per edit of the input connection.
+      Future<void> type(String c) async {
+        tester.testTextInput.updateEditingValue(TextEditingValue(text: c, selection: TextSelection.collapsed(offset: c.length)));
+        await tester.pump();
+      }
+
+      // ctrl + c always goes out, whatever was typed before.
+      await type('l');
+      await tester.tap(find.bySemanticsLabel('Control'));
+      await type('c');
+      await type('c');
+      // alt + b = ESC b; a long press locks a modifier until tapped again.
+      await tester.tap(find.bySemanticsLabel('Alt'));
+      await type('b');
+      await tester.longPress(find.bySemanticsLabel('Control'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Control fijado'), findsOneWidget);
+      await type('d');
+      await type('d');
+      await tester.tap(find.bySemanticsLabel('Control fijado'));
+      await type('d');
+      await tester.pump();
+      expect(pty.written.join(), 'l\x03c\x1bb\x04\x04d');
+      expect(f.sessions.calls.where((c) => c.method == 'keys' || c.method == 'interrupt'), isEmpty);
     });
 
     testWidgets('observe never resizes the PTY', (tester) async {
@@ -102,17 +138,6 @@ void main() {
       final pty = f.sessions.ptys.last;
       expect(f.sessions.calls.where((c) => c.method == 'terminal').last.arg, true);
       expect(pty.resizes, isEmpty);
-    });
-
-    testWidgets('ctrl arms a ctrl-letter from the input', (tester) async {
-      final f = await pumpUi(tester, SessionScreen(session: _session('claude@webapp'), initialTab: SessionTab.terminal));
-      await settle(tester);
-      await tester.tap(find.bySemanticsLabel('Control'));
-      await tester.pump();
-      await tester.enterText(find.byKey(const ValueKey('terminal-input')), 'c');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
-      await tester.pump();
-      expect(f.sessions.calls.where((c) => c.method == 'keys').single.arg, ['ctrl-c']);
     });
 
     testWidgets('Observar reattaches read-only', (tester) async {

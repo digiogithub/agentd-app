@@ -188,6 +188,24 @@ Spec: `agentd/docs/plans/agentd/workspace-ux_plan.md` (same behaviour on the des
 - **Folder browser**: `SessionsRepository.listDir(hostId, path, {hidden})` runs one POSIX sh script (`data/list_dir.dart`, path single-quoted, NUL separated output, flag 1/0 for readable+traversable, cap 2000, exit 3 = `No existe`, 4 = `Sin permiso`) over the host shell; the parser is pure Dart. `screens/folder_browser_screen.dart` is a full-screen route (breadcrumb up to `/`, Inicio, Subir, Mostrar ocultas, greyed locked folders, `Usar esta carpeta`). Tests run the script under real `sh` (`test/data/list_dir_test.dart`).
 - **Terminate**: `SessionsRepository.terminate(s)`: agentd `kill KILL`, poll `ls` until exited (5 s), `rm` (exited: only `rm`); zellij `kill-session` + `delete-session --force`; tmux `kill-session`; SSH shell closes its PTY. UI (`ui/terminate.dart`): `Terminar` in the session screen menu and long-press on a list row, confirm dialog, then back to the list.
 
+## Terminal key bar (Termux style)
+
+Added on 2026-12-06, version 1.23.0, asked by José. `ui/widgets/key_bar.dart` + `ui/screens/terminal_tab.dart`.
+
+- Two rows: `esc tab ctrl alt altgr inicio fin` and `← ↓ ↑ → pg↑ pg↓ ⏎`. No line input and no
+  Interrumpir in the terminal (Interrumpir stays in the session's "Más acciones"): tapping the
+  terminal opens the phone's keyboard, which types straight into it.
+- Everything typed (keyboard or bar) is written to the attached PTY as bytes, for every source,
+  agentd included. Decision: the daemon's `keys` op could refuse while the agent's input had
+  text ("No se pudieron enviar las teclas"); a terminal must always deliver ctrl-c. Bar keys go
+  through xterm's `Terminal.keyInput` so cursor / keypad modes and modifiers (ctrl+→ =
+  `ESC[1;5C`) follow the program; `keyBytes` is the fallback.
+- Modifiers: tap = armed for the next key (bar key or typed character), tap again = off, long
+  press = locked until tapped. A typed character is changed by `applyModifiers`: ctrl as xterm
+  (letters, `@`/space, `[ \ ] ^ _`, `?`, digits 2-8), alt = ESC prefix, altgr = Spanish keyboard
+  AltGr layer (`altGrEs`: `| @ # ~ € ¬ \ [ ] { }`). Assumption: AltGr means the ES layout's third
+  level, not ctrl+alt.
+
 ## Broadcast prompt (selection mode of the Agents list)
 
 Same feature as agentd-desktop AGED-US-0050 (agentd `docs/plans/agentd/broadcast-prompt_plan.md`).
