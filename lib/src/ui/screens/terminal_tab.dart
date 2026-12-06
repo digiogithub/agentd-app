@@ -244,7 +244,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
           ),
         ),
         Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
           decoration: BoxDecoration(
             color: AppColors.navBg,
             border: Border(top: BorderSide(color: AppColors.divider)),

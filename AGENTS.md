@@ -62,7 +62,7 @@ is outward-facing: only with José's direct OK.
 - The UI hides what a relay scope forbids (`HostConfig.canOperate`, `canAdmin`, `hasShell`);
   the daemon enforces it.
 - Colors and fonts come from `ui/theme.dart` (`AppColors`, `AppFonts`, `AppText`); shared widgets
-  from `ui/widgets/common.dart`. Touch targets are at least 44 px.
+  from `ui/widgets/common.dart`. Touch targets are at least 44 px (exception: the terminal key bar, 34 px keys to leave room for the terminal).
 - QR scanning uses `mobile_scanner` (maintained, Android + iOS, CameraX / AVFoundation, no
   Firebase; Android keeps the bundled ML Kit barcode model so it works without Play Services).
   Camera code stays in `ui/screens/qr_scan_screen.dart`, behind `qrScannerProvider`; tests never

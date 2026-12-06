@@ -70,12 +70,17 @@ class KeyBar extends StatelessWidget {
   final bool enabled;
   final List<List<TermKey>> rows;
 
+  /// Compact keys (Termux-like) to leave the screen to the terminal: below
+  /// the 44 px touch target of the rest of the app, on purpose (José,
+  /// 2026-12-06); the keys are wide and spaced.
+  static const keyHeight = 34.0;
+
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final (r, row) in rows.indexed) ...[
-        if (r > 0) const SizedBox(height: 4),
+        if (r > 0) const SizedBox(height: 3),
         Row(
           children: [
             for (final (i, k) in row.indexed) ...[if (i > 0) const SizedBox(width: 4), Expanded(child: _key(k))],
@@ -99,11 +104,11 @@ class KeyBar extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1 : 0.4,
         child: SizedBox(
-          height: 44,
+          height: keyHeight,
           child: Material(
             color: locked ? AppColors.accent : (on ? AppColors.accentBg : AppColors.surface),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               side: BorderSide(color: on ? AppColors.accent : AppColors.border),
             ),
             clipBehavior: Clip.antiAlias,
