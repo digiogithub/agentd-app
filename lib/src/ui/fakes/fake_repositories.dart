@@ -373,6 +373,12 @@ class FakeSessionsRepository implements SessionsRepository {
   @override
   Future<List<String>> projects(String hostId) async => sampleAliases[hostId] ?? const [];
 
+  /// Per host [launchSupport] answers; hosts not set report nothing.
+  final Map<String, LaunchSupport> launchSupports = {};
+
+  @override
+  Future<LaunchSupport> launchSupport(String hostId) async => launchSupports[hostId] ?? const LaunchSupport();
+
   /// When set, [terminate] fails with this error.
   Object? terminateError;
 

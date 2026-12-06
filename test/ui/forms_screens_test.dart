@@ -42,6 +42,20 @@ void main() {
       expect(find.text('Arrancando'), findsOneWidget); // pushed into the session
     });
 
+    testWidgets('agentd launches trust the daemon lookup (harness_bins)', (tester) async {
+      final f = Fakes();
+      f.sessions.launchSupports['estudio'] = const LaunchSupport(harnessBins: {'claude': false, 'opencode': true});
+      await pumpUi(tester, const NewSessionScreen(), fakes: f, height: 1100);
+      await settle(tester);
+      expect(find.bySemanticsLabel(_tile('opencode, instalado')), findsOneWidget);
+      expect(find.bySemanticsLabel(_tile('Claude Code, Instalar…')), findsOneWidget);
+      // Other targets keep the shell detection.
+      await tester.tap(find.text('zellij'));
+      await tester.pump();
+      expect(find.bySemanticsLabel(_tile('Claude Code, instalado · 2.4')), findsOneWidget);
+      expect(find.bySemanticsLabel(_tile('opencode, Instalar…')), findsOneWidget);
+    });
+
     testWidgets('a missing agent opens provisioning', (tester) async {
       await pumpUi(tester, const NewSessionScreen(), height: 1100);
       await tester.tap(find.text('opencode'));
@@ -160,3 +174,6 @@ void main() {
     });
   });
 }
+
+/// Semantics label of an agent tile (its own label, then the merged texts).
+RegExp _tile(String label) => RegExp('^${RegExp.escape(label)}(\n|\$)');

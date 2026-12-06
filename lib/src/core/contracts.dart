@@ -208,8 +208,14 @@ class HostConfig {
   /// some sessions. Any other relay device sees and revokes only itself.
   bool get canManageDevices => !isRelay || (canAdmin && relay?.kind != 'guest' && (relay?.sessions.isEmpty ?? true));
 
-  /// May start and terminate sessions (relay: admin).
+  /// Relay admin scope: labels, docs, config and every paired device.
   bool get canAdmin => !isRelay || relay?.scope == RelayScope.admin;
+
+  /// May start and terminate sessions (Nueva sesión, Solo terminal,
+  /// Terminar): a human on SSH, or an owner relay device with the operate or
+  /// admin scope. Guests never; daemons older than the rule answer
+  /// `forbidden` below admin and the UI shows that error.
+  bool get canLaunch => !isRelay || (canOperate && relay?.kind != 'guest');
 
   HostConfig copyWith({
     String? name,
@@ -686,6 +692,22 @@ class ListDirException implements Exception {
   String toString() => 'ListDirException(${failure.name}, $path)';
 }
 
+/// What a host's daemon says about launching (op `info`).
+class LaunchSupport {
+  const LaunchSupport({this.harnessBins, this.runShell = false});
+
+  /// Agent CLI name -> whether the daemon finds it, resolved like `run`
+  /// (`info.harness_bins`). Null when the daemon does not report it.
+  final Map<String, bool>? harnessBins;
+
+  /// The daemon opens a login shell for `run {harness: "shell"}` without a
+  /// cmd (`info.features` "run_shell"): a relay device may open a terminal.
+  final bool runShell;
+
+  /// Whether the daemon finds [harness]; null when it does not say.
+  bool? available(String harness) => harnessBins?[harness];
+}
+
 abstract class SessionsRepository {
   /// All sessions of every connected host, kept live.
   Stream<List<AgentSession>> watch();
@@ -736,6 +758,9 @@ abstract class SessionsRepository {
   /// Project names offered when launching: agentd aliases (op info). Empty
   /// when the host has no agentd.
   Future<List<String>> projects(String hostId);
+
+  /// What [hostId]'s daemon reports about launching; empty without agentd.
+  Future<LaunchSupport> launchSupport(String hostId);
 }
 
 abstract class MailRepository {

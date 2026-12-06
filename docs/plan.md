@@ -232,7 +232,7 @@ Protocol v1 and design live in agentd: `docs/plans/agentd/relay_plan.md` (normat
   in `describeRelayError`).
 - **Model**: `HostConfig.transport` (`ssh` | `relay`) + `RelayHostInfo` (relay URL, route, pinned
   host key, device id, scope, sessions, kind, label; JSON in the same `agentd.hosts.v1` list).
-  `canOperate` / `canAdmin` / `hasShell` drive the UI. Contract additions: `HostsRepository.pairRelay`
+  `canOperate` / `canLaunch` / `canAdmin` / `hasShell` drive the UI. Contract additions: `HostsRepository.pairRelay`
   (+ `RelayPairPhase`) and `agentdChannel`.
 - **Keys**: one X25519 device key per paired host (decision: revoking or removing one host never
   touches another, and hosts cannot correlate the phone across them), secure store slot
@@ -243,8 +243,21 @@ Protocol v1 and design live in agentd: `docs/plans/agentd/relay_plan.md` (normat
   marks it offline and reconnects with the usual backoff; `reconnectAll` pings the live tunnel.
   `shell()` throws `NoShellOverRelay`. `AgentdClients` dials `agentdChannel` for relay hosts. The
   mail poller treats `forbidden` queue / mailbox ops as empty (queues are never exposed over the
-  relay; guests have no mailbox). Launch over the relay: harness only (no plain terminal), target
-  = alias or absolute path.
+  relay; guests have no mailbox). Launch over the relay: harness from the host's profiles (no
+  cmd), target = alias or absolute path; "Solo terminal" = `run {target, harness: "shell"}` with no
+  cmd when `info.features` has `run_shell` (the daemon runs `$SHELL -l`, name `shell@<label>`,
+  numbered on `exists`), else the segment is disabled.
+- **Launch and Terminar over the relay** (1.22.0, 2026-12-06, agentd brief #2947, approved by José
+  in #2950): `HostConfig.canLaunch` = SSH, or an owner relay device (kind != guest) with operate or
+  admin; it gates Nueva sesión, "+" on project groups, Terminar (session screen, agents list), and
+  Android Auto / voice launches (snapshot key `canLaunch`). `canAdmin` stays for devices, labels,
+  docs and config. Daemons older than the rule answer `forbidden` below admin: the error is shown,
+  no extra gating. `SessionsRepository.launchSupport(hostId)` (`LaunchSupport`) exposes
+  `info.harness_bins` (`{name, available}`, `path` omitted over the relay) and the `run_shell`
+  feature; `launchSupportProvider`. Agent tiles: for agentd launches (and always over the relay)
+  a reported entry wins: available = "instalado" (version from the shell detection if any), not
+  available = "no encontrado en el host" on relay (no provisioning, Lanzar disabled) or
+  "Instalar…" on SSH; not reported = "en el host" on relay, the shell detection on SSH.
 - **UI**: Añadir host has `SSH | Invitación relay` (paste, device name, "Aprueba en el host" while
   the host waits); `agentd://relay` links open it (app_links; Android intent filter, iOS URL scheme;
   Flutter's route deep linking is off). Hosts list: `relay` + scope tags, offline reason. Session

@@ -136,8 +136,8 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   }
 
   Future<void> _sessionMenu(AgentSession s) async {
-    // Terminar is the only action: relay devices below admin have none.
-    if (!(ref.read(hostConfigProvider(s.hostId))?.canAdmin ?? true)) return;
+    // Terminar is the only action: relay devices that cannot launch have none.
+    if (!(ref.read(hostConfigProvider(s.hostId))?.canLaunch ?? true)) return;
     final terminate = await showModalBottomSheet<bool>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -233,7 +233,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     } else {
       final shown = visible.where((s) => show(groupOf(s)));
       for (final g in groupByProject(shown)) {
-        final canStart = ref.watch(hostConfigProvider(g.hostId))?.canAdmin ?? true;
+        final canStart = ref.watch(hostConfigProvider(g.hostId))?.canLaunch ?? true;
         children.add(
           _ProjectHeader(
             group: g,

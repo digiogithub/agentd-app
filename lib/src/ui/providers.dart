@@ -244,6 +244,10 @@ final sessionsProvider = StreamProvider<List<AgentSession>>((ref) => ref.watch(s
 /// Project names (agentd aliases) of a host, for the new-session chips.
 final projectsProvider = FutureProvider.autoDispose.family<List<String>, String>((ref, hostId) => ref.watch(sessionsRepositoryProvider).projects(hostId));
 
+/// What [hostId]'s daemon reports about launching (`info.harness_bins`,
+/// feature `run_shell`).
+final launchSupportProvider = FutureProvider.autoDispose.family<LaunchSupport, String>((ref, hostId) => ref.watch(sessionsRepositoryProvider).launchSupport(hostId));
+
 final inboxProvider = StreamProvider.autoDispose.family<List<MailMessage>, String>((ref, hostId) => ref.watch(mailRepositoryProvider).inbox(hostId));
 
 final queuesProvider = StreamProvider.autoDispose.family<List<WorkQueue>, String>((ref, hostId) => ref.watch(mailRepositoryProvider).queues(hostId));
@@ -304,7 +308,7 @@ final devicesProvider = FutureProvider.autoDispose.family<List<PairedDevice>, St
 /// Host name by id ('' when unknown), for subtitles.
 /// The saved config of a host (null while unknown). Relay hosts carry their
 /// device scope: the UI hides what it forbids ([HostConfig.canOperate],
-/// [HostConfig.canAdmin], [HostConfig.hasShell]).
+/// [HostConfig.canLaunch], [HostConfig.canAdmin], [HostConfig.hasShell]).
 final hostConfigProvider = Provider.family<HostConfig?, String>(
   (ref, hostId) => (ref.watch(hostsProvider).value ?? const <HostStatus>[]).where((h) => h.config.id == hostId).firstOrNull?.config,
 );

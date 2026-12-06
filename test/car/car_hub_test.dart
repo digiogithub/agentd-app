@@ -199,7 +199,7 @@ void main() {
     final agents = (hub.snapshot['agents']! as List).cast<Map<String, Object?>>();
     expect(agents.every((a) => a['canAdmin'] == true), isTrue);
     expect(hub.snapshot['hostEntries'], [
-      {'id': 'h1', 'name': 'estudio', 'online': true, 'canOperate': true, 'canAdmin': true},
+      {'id': 'h1', 'name': 'estudio', 'online': true, 'canOperate': true, 'canAdmin': true, 'canLaunch': true},
     ]);
   });
 
@@ -237,16 +237,26 @@ void main() {
     expect((sessions.calls.last.arg! as Map)['firstPrompt'], 'revisa los tests');
   });
 
-  test('launch and projects need the admin scope', () async {
-    hosts = FakeHostsRepository(hosts: [HostStatus(_relay(RelayScope.operate), state: HostState.online)]);
+  test('launch and projects need an owner device with the operate scope', () async {
+    const refused = 'Este dispositivo no puede lanzar agentes en ese host';
+    for (final cfg in [_relay(RelayScope.view), _relay(RelayScope.operate, kind: 'guest')]) {
+      hosts = FakeHostsRepository(hosts: [HostStatus(cfg, state: HostState.online)]);
+      hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+      hub.start();
+      await settle();
+      expect((hub.snapshot['hostEntries']! as List).single, containsPair('canLaunch', false));
+      await expectLater(hub.launch('h1', 'webapp'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', refused)));
+      await expectLater(hub.projects('h1'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', refused)));
+      await expectLater(hub.launch('h9', 'webapp'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', 'No conozco ese host')));
+      await hub.dispose();
+    }
+    expect(sessions.calls, isEmpty);
+    hosts = FakeHostsRepository(hosts: [HostStatus(_relay(RelayScope.operate, kind: 'owner'), state: HostState.online)]);
     hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     hub.start();
     await settle();
-    const refused = 'Este dispositivo no puede lanzar agentes en ese host';
-    await expectLater(hub.launch('h1', 'webapp'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', refused)));
-    await expectLater(hub.projects('h1'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', refused)));
-    await expectLater(hub.launch('h9', 'webapp'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', 'No conozco ese host')));
-    expect(sessions.calls, isEmpty);
+    expect((hub.snapshot['hostEntries']! as List).single, containsPair('canLaunch', true));
+    expect((await hub.launch('h1', '/srv/webapp', harness: 'codex')).name, 'codex@webapp');
   });
 
   test('a failed launch is a Spanish refusal', () async {
@@ -257,7 +267,8 @@ void main() {
   });
 }
 
-HostConfig _relay(RelayScope scope) => HostConfig(id: 'h1', name: 'estudio', host: '', user: '', transport: HostTransport.relay, relay: RelayHostInfo(relayUrl: 'wss://r', route: 'r', hostKey: 'k', deviceId: 'd', scope: scope));
+HostConfig _relay(RelayScope scope, {String kind = ''}) =>
+    HostConfig(id: 'h1', name: 'estudio', host: '', user: '', transport: HostTransport.relay, relay: RelayHostInfo(relayUrl: 'wss://r', route: 'r', hostKey: 'k', deviceId: 'd', scope: scope, kind: kind));
 
 class _ProjectsSessions extends _Delegating {
   _ProjectsSessions(super.inner);

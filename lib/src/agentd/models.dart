@@ -79,6 +79,7 @@ class AgentdInfo {
     this.aliases = const [],
     this.agentView = false,
     this.features = const [],
+    this.harnessBins,
   });
   factory AgentdInfo.fromJson(Json j) => AgentdInfo(
     host: _str(j['host']),
@@ -90,6 +91,7 @@ class AgentdInfo {
     aliases: [for (final a in _list(j['aliases'])) AgentdAlias.fromJson(_map(a))],
     agentView: _bool(j['agent_view']),
     features: [for (final f in _list(j['features'])) _str(f)],
+    harnessBins: j['harness_bins'] is List ? [for (final b in _list(j['harness_bins'])) AgentdHarnessBin.fromJson(_map(b))] : null,
   );
   final String host;
   final String version;
@@ -104,6 +106,19 @@ class AgentdInfo {
   /// older daemons.
   final List<String> features;
   bool has(String feature) => features.contains(feature);
+
+  /// Every profile harness and known agent CLI, resolved like `run`; null
+  /// on daemons that do not report it.
+  final List<AgentdHarnessBin>? harnessBins;
+}
+
+/// One entry of `info.harness_bins` (`path` is omitted over the relay).
+class AgentdHarnessBin {
+  const AgentdHarnessBin({required this.name, required this.available, this.path});
+  factory AgentdHarnessBin.fromJson(Json j) => AgentdHarnessBin(name: _str(j['name']), available: _bool(j['available']), path: _strOrNull(j['path']));
+  final String name;
+  final bool available;
+  final String? path;
 }
 
 /// Answer of `upload`: where the daemon wrote the file.

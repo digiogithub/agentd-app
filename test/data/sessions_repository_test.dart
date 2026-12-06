@@ -414,6 +414,72 @@ void main() {
     expect(s3.name, 'shell@webapp-3');
   });
 
+  group('relay host', () {
+    setUp(() {
+      hosts.set([
+        HostStatus(
+          const HostConfig(
+            id: 'h',
+            name: 'h',
+            host: 'relay.example',
+            user: '',
+            transport: HostTransport.relay,
+            relay: RelayHostInfo(relayUrl: 'wss://relay.example', route: 'x', hostKey: 'k', deviceId: 'd', scope: RelayScope.operate, kind: 'owner'),
+          ),
+          state: HostState.online,
+          capabilities: testCaps(),
+        ),
+      ]);
+      hosts.relayDial = (_) => d.dial();
+    });
+
+    test('Solo terminal is run {harness: shell} without cmd when the daemon has run_shell', () async {
+      await until((l) => l.isNotEmpty);
+      d.answer('info', {'host': 'h', 'version': '0.13.0', 'pid': 1, 'epoch': 'ep1', 'features': ['run_shell'], 'aliases': [{'name': 'webapp', 'dir': '/home/u/src/webapp', 'source': 'file'}]});
+      d.on('run', (c) {
+        final name = c.args['name'] as String? ?? '';
+        if (name.isEmpty) return c.fail('session exists', code: 'exists');
+        c.ok(sessionInfoJson(name: name, status: null, state: 'starting'));
+      });
+      final s = await repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: kShellHarness);
+      expect(s.name, 'shell@webapp-2');
+      final run = d.lastArgs('run');
+      expect(run, {'name': 'shell@webapp-2', 'target': 'webapp', 'harness': 'shell'});
+    });
+
+    test('Solo terminal is refused on a daemon without run_shell', () async {
+      await until((l) => l.isNotEmpty);
+      d.answer('info', {'host': 'h', 'version': '0.12.0', 'pid': 1, 'epoch': 'ep1'});
+      await expectLater(repo.launch(hostId: 'h', where: SessionSource.agentd, project: '/srv/webapp', harness: kShellHarness), throwsUnsupportedError);
+      expect(d.requests.where((r) => r['op'] == 'run'), isEmpty);
+    });
+
+    test('launchSupport reads harness_bins and run_shell', () async {
+      d.answer('info', {
+        'host': 'h',
+        'version': '0.13.0',
+        'pid': 1,
+        'epoch': 'ep1',
+        'features': ['harness_bins', 'run_shell'],
+        'harness_bins': [
+          {'name': 'claude', 'available': true},
+          {'name': 'codex', 'available': false},
+        ],
+      });
+      final l = await repo.launchSupport('h');
+      expect(l.runShell, isTrue);
+      expect(l.harnessBins, {'claude': true, 'codex': false});
+      expect(l.available('pando'), isNull);
+    });
+  });
+
+  test('launchSupport on an older daemon reports nothing', () async {
+    d.answer('info', {'host': 'h', 'version': '0.12.0', 'pid': 1, 'epoch': 'ep1', 'features': ['upload']});
+    final l = await repo.launchSupport('h');
+    expect(l.runShell, isFalse);
+    expect(l.harnessBins, isNull);
+  });
+
   test('terminate a running agentd session: KILL, wait until exited, rm', () async {
     final l = await until((l) => byName(l, 'codex@api') != null);
     var lsCalls = 0;

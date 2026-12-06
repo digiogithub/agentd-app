@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:agentd_app/src/ui/fakes/sample_data.dart';
 import 'package:agentd_app/src/ui/screens/add_host_screen.dart';
 import 'package:agentd_app/src/ui/screens/hosts_screen.dart';
+import 'package:agentd_app/src/ui/screens/new_session_screen.dart';
+import 'package:agentd_app/src/ui/screens/provision_screen.dart';
 import 'package:agentd_app/src/ui/screens/qr_scan_screen.dart';
 import 'package:agentd_app/src/ui/screens/session_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,7 +26,7 @@ const _link =
     'agentd://relay?v=1&u=https%3A%2F%2Frelay.example&r=abcdefghijklmnopqrstuvwx27&k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&i=0123456789abcdef&c=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&h=box';
 
 /// Makes [hostId] a relay host with [scope].
-Future<Fakes> _relayFakes(String hostId, RelayScope scope) async {
+Future<Fakes> _relayFakes(String hostId, RelayScope scope, {String kind = 'owner'}) async {
   final f = Fakes();
   await f.hosts.save(
     HostConfig(
@@ -40,7 +42,7 @@ Future<Fakes> _relayFakes(String hostId, RelayScope scope) async {
         hostKey: 'k',
         deviceId: 'dabc',
         scope: scope,
-        kind: 'owner',
+        kind: kind,
         label: hostId,
       ),
     ),
@@ -252,7 +254,7 @@ void main() {
     expect(find.text('Observar'), findsNothing);
   });
 
-  testWidgets('operate scope: images on an old relay daemon say what is needed, no Terminar', (tester) async {
+  testWidgets('operate scope: images on an old relay daemon say what is needed, Terminar', (tester) async {
     final fakes = await _relayFakes('estudio', RelayScope.operate);
     fakes.sessions.noUploads.add('estudio');
     await pumpUi(tester, SessionScreen(session: _session('claude@webapp')), fakes: fakes);
@@ -264,8 +266,65 @@ void main() {
     expect(find.textContaining('agentd 0.12'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await _openMore(tester);
+    expect(find.text('Terminar'), findsOneWidget);
+    expect(find.text('Interrumpir'), findsOneWidget);
+  });
+
+  testWidgets('operate scope as a guest: no Terminar', (tester) async {
+    final fakes = await _relayFakes('estudio', RelayScope.operate, kind: 'guest');
+    await pumpUi(tester, SessionScreen(session: _session('claude@webapp')), fakes: fakes);
+    await settle(tester);
+    await _openMore(tester);
     expect(find.text('Terminar'), findsNothing);
     expect(find.text('Interrumpir'), findsOneWidget);
+  });
+
+  testWidgets('new session over the relay: Solo terminal needs run_shell', (tester) async {
+    final fakes = await _relayFakes('estudio', RelayScope.operate);
+    await pumpUi(tester, const NewSessionScreen(hostId: 'estudio', project: '/srv/webapp'), fakes: fakes, height: 1300);
+    await settle(tester);
+    // Without the feature the segment is disabled: the agent stays chosen.
+    await tester.tap(find.text('Solo terminal'));
+    await settle(tester);
+    expect(find.text('PRIMER MENSAJE (OPCIONAL)'), findsOneWidget);
+
+    final fakes2 = await _relayFakes('estudio', RelayScope.operate);
+    fakes2.sessions.launchSupports['estudio'] = const LaunchSupport(runShell: true);
+    await pumpUi(tester, const NewSessionScreen(hostId: 'estudio', project: '/srv/webapp'), fakes: fakes2, height: 1300);
+    await settle(tester);
+    await tester.tap(find.text('Solo terminal'));
+    await settle(tester);
+    expect(find.text('PRIMER MENSAJE (OPCIONAL)'), findsNothing);
+    expect(find.text('Se creará shell@webapp', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Lanzar'));
+    await settle(tester);
+    final c = fakes2.sessions.calls.singleWhere((c) => c.method == 'launch');
+    expect(c.session, '$kShellHarness@/srv/webapp');
+    expect((c.arg! as Map)['where'], 'agentd');
+  });
+
+  testWidgets('new session over the relay: agent tiles follow harness_bins', (tester) async {
+    final fakes = await _relayFakes('estudio', RelayScope.operate);
+    fakes.sessions.launchSupports['estudio'] = const LaunchSupport(harnessBins: {'claude': true, 'codex': false});
+    await pumpUi(tester, const NewSessionScreen(hostId: 'estudio', project: '/srv/webapp'), fakes: fakes, height: 1300);
+    await settle(tester);
+    expect(find.bySemanticsLabel(RegExp('^Claude Code, instalado')), findsOneWidget);
+    expect(find.bySemanticsLabel(_tile('Codex, no encontrado en el host')), findsOneWidget);
+    expect(find.bySemanticsLabel(_tile('Pando, en el host')), findsOneWidget);
+    // A missing CLI has no install link over the relay and Lanzar waits.
+    await tester.tap(find.bySemanticsLabel(_tile('Codex, no encontrado en el host')));
+    await settle(tester);
+    expect(find.byType(ProvisionScreen), findsNothing);
+    await tester.tap(find.text('Lanzar'));
+    await settle(tester);
+    expect(fakes.sessions.calls.where((c) => c.method == 'launch'), isEmpty);
+  });
+
+  testWidgets('view scope cannot open Nueva sesión on the relay host', (tester) async {
+    final fakes = await _relayFakes('estudio', RelayScope.view);
+    await pumpUi(tester, const NewSessionScreen(hostId: 'estudio'), fakes: fakes, height: 1300);
+    await settle(tester);
+    expect(find.text('estudio'), findsNothing);
   });
 
   testWidgets('admin scope: Terminar is offered', (tester) async {
@@ -293,3 +352,6 @@ void main() {
     expect(find.text(_link), findsOneWidget);
   });
 }
+
+/// Semantics label of an agent tile (its own label, then the merged texts).
+RegExp _tile(String label) => RegExp('^${RegExp.escape(label)}(\n|\$)');

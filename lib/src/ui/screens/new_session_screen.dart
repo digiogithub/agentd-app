@@ -102,10 +102,13 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     };
   }
 
-  bool get _terminal => _kind == OpenKind.terminal && !_relay;
+  bool get _terminal => _kind == OpenKind.terminal && (!_relay || _support.runShell);
 
   /// The chosen host is a relay host (set in build).
   bool _relay = false;
+
+  /// What the chosen host's daemon reports about launching (set in build).
+  LaunchSupport _support = const LaunchSupport();
 
   String _name(String project, LaunchTarget target) {
     final what = _terminal ? kShellHarness : _agent;
@@ -194,11 +197,12 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Relay devices start sessions only with the admin scope.
-    final hosts = (ref.watch(hostsProvider).value ?? const <HostStatus>[]).where((h) => h.config.canAdmin).toList();
+    // Relay devices start sessions as owners with the operate scope or more.
+    final hosts = (ref.watch(hostsProvider).value ?? const <HostStatus>[]).where((h) => h.config.canLaunch).toList();
     final sessions = ref.watch(sessionsProvider).value ?? const <AgentSession>[];
     final host = _host(hosts);
     _relay = host?.config.isRelay ?? false;
+    _support = host == null ? const LaunchSupport() : (ref.watch(launchSupportProvider(host.config.id)).value ?? const LaunchSupport());
     final caps = host?.capabilities;
     final target = _targetAvailable(host, _target) ? _target : LaunchTarget.values.firstWhere((t) => _targetAvailable(host, t));
 
@@ -214,9 +218,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     }
     projects.addAll(_extraProjects.where((p) => !projects.contains(p)));
     final project = _project ?? projects.firstOrNull;
-    // Over the relay the agent CLIs are not detected: the daemon resolves
-    // the harness from its profiles.
-    final installed = _terminal || _relay || (caps?.has(_agent) ?? false);
+    final installed = _terminal || _agentState(_agent, caps, target).launchable;
 
     return Scaffold(
       body: SafeArea(
@@ -271,7 +273,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
                     radio: true,
                     options: const [(OpenKind.agent, 'Agente'), (OpenKind.terminal, 'Solo terminal')],
                     value: _terminal ? OpenKind.terminal : OpenKind.agent,
-                    enabled: (k) => k == OpenKind.agent || !_relay,
+                    enabled: (k) => k == OpenKind.agent || !_relay || _support.runShell,
                     onChanged: (k) => setState(() => _kind = k),
                   ),
                   const SizedBox(height: 18),
@@ -336,9 +338,9 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(child: _agentTile(agentChoices[i], caps, host)),
+                          Expanded(child: _agentTile(agentChoices[i], caps, host, target)),
                           const SizedBox(width: 8),
-                          Expanded(child: i + 1 < agentChoices.length ? _agentTile(agentChoices[i + 1], caps, host) : const SizedBox.shrink()),
+                          Expanded(child: i + 1 < agentChoices.length ? _agentTile(agentChoices[i + 1], caps, host, target) : const SizedBox.shrink()),
                         ],
                       ),
                     ),
@@ -417,10 +419,23 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     ),
   );
 
-  Widget _agentTile(AgentChoice a, HostCapabilities? caps, HostStatus? host) {
-    final tool = caps?.tools[a.id];
-    final missing = !(tool?.installed ?? false) && !(host?.config.isRelay ?? false);
-    final sub = (host?.config.isRelay ?? false) ? 'perfil del host' : (missing ? 'Instalar…' : 'instalado${tool?.version != null ? ' · ${tool!.version}' : ''}');
+  /// Whether agent [id] can be launched and how its tile reads. The daemon's
+  /// own lookup (`info.harness_bins`) wins for agentd launches and always
+  /// over the relay; otherwise the shell detection of the host.
+  _AgentState _agentState(String id, HostCapabilities? caps, LaunchTarget target) {
+    final tool = caps?.tools[id];
+    final version = tool?.version != null ? ' · ${tool!.version}' : '';
+    final daemon = _relay || target == LaunchTarget.agentd ? _support.available(id) : null;
+    if (daemon == true) return _AgentState('instalado$version');
+    if (_relay) return daemon == false ? const _AgentState('no encontrado en el host', launchable: false, warn: true) : const _AgentState('en el host');
+    if (daemon == false || !(tool?.installed ?? false)) return const _AgentState('Instalar…', launchable: false, warn: true, install: true);
+    return _AgentState('instalado$version');
+  }
+
+  Widget _agentTile(AgentChoice a, HostCapabilities? caps, HostStatus? host, LaunchTarget target) {
+    final state = _agentState(a.id, caps, target);
+    final missing = state.install;
+    final sub = state.label;
     return SelectTile(
       selected: _agent == a.id,
       radio: true,
@@ -448,13 +463,22 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
           const SizedBox(height: 2),
           Text(
             sub,
-            style: AppFonts.inter(size: 12, color: missing ? AppColors.waiting : AppColors.muted),
+            style: AppFonts.inter(size: 12, color: state.warn ? AppColors.waiting : AppColors.muted),
             overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
     );
   }
+}
+
+/// How an agent tile reads and whether Lanzar is allowed with it.
+class _AgentState {
+  const _AgentState(this.label, {this.launchable = true, this.warn = false, this.install = false});
+  final String label;
+  final bool launchable;
+  final bool warn; // drawn in the waiting color
+  final bool install; // a tap opens the provisioning screen (SSH hosts)
 }
 
 String _hostSub(HostStatus h) {

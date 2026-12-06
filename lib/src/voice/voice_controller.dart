@@ -342,7 +342,7 @@ class VoiceController {
     if (at != null && _now().difference(at) < projectsTtl) return _projects;
     final out = <VoiceProject>[];
     for (final h in _hostEntries()) {
-      if (h['online'] != true || h['canAdmin'] != true) continue;
+      if (h['online'] != true || h['canLaunch'] != true) continue;
       final id = h['id']! as String;
       try {
         for (final p in await hub.projects(id).timeout(projectsTimeout)) {
@@ -473,8 +473,8 @@ class VoiceController {
         if (project == null) {
           final names = {for (final p in _projects) p.name}.toList();
           if (names.isEmpty) {
-            final admin = _hostEntries().any((h) => h['online'] == true && h['canAdmin'] == true);
-            return admin ? 'No hay proyectos para lanzar.' : 'Este dispositivo no puede lanzar agentes.';
+            final launch = _hostEntries().any((h) => h['online'] == true && h['canLaunch'] == true);
+            return launch ? 'No hay proyectos para lanzar.' : 'Este dispositivo no puede lanzar agentes.';
           }
           return 'No conozco ese proyecto. Proyectos: ${names.take(8).join(', ')}.';
         }

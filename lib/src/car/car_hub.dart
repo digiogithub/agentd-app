@@ -124,7 +124,7 @@ class CarHub {
     final agents = <Map<String, Object?>>[];
     final hostEntries = [
       for (final h in _hosts)
-        {'id': h.config.id, 'name': h.config.name, 'online': h.state == HostState.online, 'canOperate': h.config.canOperate, 'canAdmin': h.config.canAdmin},
+        {'id': h.config.id, 'name': h.config.name, 'online': h.state == HostState.online, 'canOperate': h.config.canOperate, 'canAdmin': h.config.canAdmin, 'canLaunch': h.config.canLaunch},
     ];
     final open = <String, CarNotice>{};
     for (final a in panel.agents) {
@@ -132,6 +132,7 @@ class CarHub {
       final host = cfg?.name ?? a.hostId;
       final canOperate = cfg?.canOperate ?? false;
       final canAdmin = cfg?.canAdmin ?? false;
+      final canLaunch = cfg?.canLaunch ?? false;
       final live = _session(a.key);
       final menu = live?.pending;
       final blocked = [for (final t in a.tasks) if (t.status == TaskStatus.blocked) t];
@@ -147,6 +148,7 @@ class CarHub {
         'total': a.total,
         'canOperate': canOperate,
         'canAdmin': canAdmin,
+        'canLaunch': canLaunch,
         'blocked': [for (final t in blocked) {'title': t.title, 'note': t.note}],
         'questions': [
           for (final q in a.questions) {'id': q.id, 'body': q.body, 'headline': splitQuestion(q.body).$1, 'options': q.options},
@@ -235,9 +237,9 @@ class CarHub {
     return _config(hostId);
   }
 
-  void _checkAdmin(HostConfig? cfg) {
+  void _checkLaunch(HostConfig? cfg) {
     if (cfg == null) throw const CarActionException('No conozco ese host');
-    if (!cfg.canAdmin) throw const CarActionException('Este dispositivo no puede lanzar agentes en ese host');
+    if (!cfg.canLaunch) throw const CarActionException('Este dispositivo no puede lanzar agentes en ese host');
   }
 
   /// Answers question [questionId] of [hostId] with [text].
@@ -279,7 +281,7 @@ class CarHub {
 
   /// Project names (agentd aliases) [hostId] offers for a new agent.
   Future<List<String>> projects(String hostId) async {
-    _checkAdmin(await _host(hostId));
+    _checkLaunch(await _host(hostId));
     try {
       return await sessions.projects(hostId);
     } on CarActionException {
@@ -292,7 +294,7 @@ class CarHub {
   /// Starts a new agentd agent [harness] in [project] of [hostId], with an
   /// optional first instruction. Returns the new session.
   Future<AgentSession> launch(String hostId, String project, {String harness = kVoiceDefaultHarness, String? firstPrompt}) async {
-    _checkAdmin(await _host(hostId));
+    _checkLaunch(await _host(hostId));
     if (project.trim().isEmpty) throw const CarActionException('Falta el proyecto');
     try {
       final p = firstPrompt?.trim();

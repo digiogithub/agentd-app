@@ -172,9 +172,13 @@ a Desktop Head Unit test: `docs/android-auto.md`.
 3. The host appears with a `relay` tag and its scope. Only agentd sessions are listed (no
    zellij/tmux/shells/provisioning/folder browser/image upload: those need a shell, SSH only).
    The UI follows the scope the host granted: `view` = read-only chat, approvals shown but not
-   answerable, terminal observe only; `operate` = prompts, approvals, terminal control and mailbox;
-   `admin` = also new sessions (alias or absolute folder, harness from the host's profiles) and
-   Terminar. The daemon enforces the same rules.
+   answerable, terminal observe only; `operate` = prompts, approvals, terminal control, mailbox,
+   new sessions (alias or absolute folder, harness from the host's profiles), "Solo terminal" (a
+   login shell managed by agentd, daemons with `run_shell`) and Terminar, owner devices only
+   (guests never launch nor terminate; daemons before that rule ask for `admin`); `admin` = also
+   devices, labels and configuration. Agent tiles follow the daemon's own lookup of the CLIs
+   (`info.harness_bins`): "no encontrado en el host" disables Lanzar. The daemon enforces the
+   same rules.
 
 Each pairing generates a new X25519 device key for that host (secure storage, never leaves the
 phone); removing the host deletes it (revoke it on the host too: `agentd relay devices revoke`).

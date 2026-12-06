@@ -571,6 +571,29 @@ class LiveSessionsRepository implements SessionsRepository {
   /// Terminal only (no agent): `shell` (`bash` kept for old callers).
   static bool _isShell(String harness) => harness.isEmpty || harness == kShellHarness || harness == 'bash';
 
+  /// Several terminals may share a project: shell@<label> taken means
+  /// shell@<label>-2, -3, ... (the first try lets the daemon name it).
+  static Future<AgentdSessionInfo> _runNumbered(Future<AgentdSessionInfo> Function(String? name) run, String target) async {
+    for (var n = 1;; n++) {
+      try {
+        return await run(n == 1 ? null : 'shell@${_label(target)}-$n');
+      } on AgentdError catch (e) {
+        if (e.code != AgentdErrorCode.exists || n >= 50) rethrow;
+      }
+    }
+  }
+
+  @override
+  Future<LaunchSupport> launchSupport(String hostId) async {
+    final info = await _info(hostId);
+    if (info == null) return const LaunchSupport();
+    final bins = info.harnessBins;
+    return LaunchSupport(
+      harnessBins: bins == null ? null : {for (final b in bins) b.name: b.available},
+      runShell: info.has('run_shell'),
+    );
+  }
+
   @override
   Future<AgentSession> launch({required String hostId, required SessionSource where, required String project, required String harness, String? firstPrompt}) async {
     _ensureStarted();
@@ -584,11 +607,17 @@ class LiveSessionsRepository implements SessionsRepository {
         final AgentdSessionInfo info;
         if (h?.config.isRelay ?? false) {
           // Over the relay the daemon starts harnesses from its profiles
-          // only (no cmd, so no plain terminal) and there is no shell to
-          // expand `~`: an alias or an absolute directory.
-          if (_isShell(harness)) throw UnsupportedError('a relay host cannot open a plain terminal');
+          // only (no cmd) and there is no shell to expand `~`: an alias or
+          // an absolute directory. A terminal is `run {harness: "shell"}`
+          // without cmd: the daemon opens the user's login shell
+          // (feature run_shell).
           if (!aliases.containsKey(p) && !p.startsWith('/')) throw ArgumentError.value(project, 'project', 'relay hosts need an alias or an absolute path');
-          info = await c.run(target: p, harness: harness);
+          if (_isShell(harness)) {
+            if (!((await _info(hostId))?.has('run_shell') ?? false)) throw UnsupportedError('this daemon cannot open a terminal over the relay');
+            info = await _runNumbered((name) => c.run(target: p, harness: kShellHarness, name: name), p);
+          } else {
+            info = await c.run(target: p, harness: harness);
+          }
         } else if (_isShell(harness)) {
           final target = aliases.containsKey(p) ? p : await _absDir(hostId, await _dir(hostId, p));
           // A login shell: the `shell` harness with an explicit command; its
@@ -598,19 +627,10 @@ class LiveSessionsRepository implements SessionsRepository {
             if ((await c.info()).profiles.any((p) => p.name == kShellHarness)) profile = kShellHarness;
           } catch (_) {}
           final home = await _home(hostId);
-          Future<AgentdSessionInfo> run([String? name]) =>
-              c.run(target: target, harness: kShellHarness, name: name, cmd: const ['sh', '-c', _loginShell], profile: profile, cwd: home);
-          // Several terminals may share a project: shell@<label> taken means
-          // shell@<label>-2, -3, ...
-          AgentdSessionInfo? got;
-          for (var n = 1; got == null; n++) {
-            try {
-              got = await run(n == 1 ? null : 'shell@${_label(target)}-$n');
-            } on AgentdError catch (e) {
-              if (e.code != AgentdErrorCode.exists || n >= 50) rethrow;
-            }
-          }
-          info = got;
+          info = await _runNumbered(
+            (name) => c.run(target: target, harness: kShellHarness, name: name, cmd: const ['sh', '-c', _loginShell], profile: profile, cwd: home),
+            target,
+          );
         } else {
           final target = aliases.containsKey(p) ? p : await _absDir(hostId, await _dir(hostId, p));
           info = await c.run(target: target, harness: harness, cwd: await _home(hostId));

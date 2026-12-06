@@ -107,7 +107,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     // Relay hosts: what the device's scope allows (SSH hosts allow all).
     final cfg = ref.watch(hostConfigProvider(s.hostId));
     final canOperate = cfg?.canOperate ?? true;
-    final canAdmin = cfg?.canAdmin ?? true;
+    final canLaunch = cfg?.canLaunch ?? true;
     final observe = _observe || !canOperate;
     // Team channels: agentd sessions on hosts linked to a team.
     final teams = _hasChat && canOperate ? [for (final t in ref.watch(teamStatusProvider(s.hostId)).value ?? const <TeamStatus>[]) t.team] : const <String>[];
@@ -156,7 +156,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                           _ModeToggle(observe: _observe, onTap: () => setState(() => _observe = !_observe)),
                           const SizedBox(width: 4),
                         ],
-                        _MoreMenu(onTerminate: canAdmin ? () => _terminate(s) : null),
+                        _MoreMenu(onTerminate: canLaunch ? () => _terminate(s) : null),
                       ] else
                         _MoreMenu(
                           onInterrupt: _hasChat && canOperate ? () => _run(() => repo.interrupt(s), 'No se pudo interrumpir') : null,
@@ -164,7 +164,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                               ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MailboxScreen(hostId: s.hostId, pushed: true)))
                               : null,
                           onTeam: teams.isEmpty ? null : () => _openTeam(s, teams),
-                          onTerminate: canAdmin ? () => _terminate(s) : null,
+                          onTerminate: canLaunch ? () => _terminate(s) : null,
                         ),
                     ],
                   ),

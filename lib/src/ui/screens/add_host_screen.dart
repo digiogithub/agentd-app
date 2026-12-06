@@ -254,7 +254,7 @@ class _AddHostScreenState extends ConsumerState<AddHostScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'El host decide qué puede hacer este móvil: ver, operar (escribir a los agentes, aprobar; equivale a una terminal del host) o admin (también lanzar y terminar sesiones). Por relay solo hay sesiones de agentd: zellij, tmux, shells e instalación necesitan SSH.',
+                  'El host decide qué puede hacer este móvil: ver, operar (escribir a los agentes, aprobar, lanzar y terminar sesiones y abrir una terminal de agentd; equivale a una terminal del host) o admin (además, dispositivos y configuración). Por relay solo hay sesiones de agentd: zellij, tmux, carpetas e instalación necesitan SSH.',
                   style: AppText.caption,
                 ),
                 if (_phase == RelayPairPhase.waitingApproval) ...[
