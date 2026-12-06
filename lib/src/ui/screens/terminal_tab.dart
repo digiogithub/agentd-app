@@ -209,55 +209,92 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
   @override
   Widget build(BuildContext context) {
     final control = !widget.observe;
+    final showBar = ref.watch(settingsProvider.select((s) => s.terminalKeyBar));
     return Column(
       children: [
         Expanded(
-          child: Container(
-            color: AppColors.terminalBg,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-            child: _error != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_error!, style: AppText.body.copyWith(color: AppColors.danger)),
-                        const SizedBox(height: 12),
-                        AppButton(label: 'Reintentar', style: AppButtonStyle.outline, onPressed: _connect),
-                      ],
-                    ),
-                  )
-                : Semantics(
-                    label: 'Terminal de la sesión',
-                    child: TerminalTouchScroll(
-                      terminal: _terminal,
-                      lineHeight: MediaQuery.textScalerOf(context).scale(_fontSize) * _lineHeight,
-                      enabled: !widget.observe,
-                      child: TerminalView(
-                        _terminal,
-                        theme: terminalTheme,
-                        textStyle: TerminalStyle(fontSize: _fontSize, height: _lineHeight, fontFamily: AppFonts.monoFamily),
-                        readOnly: widget.observe,
-                        keyboardAppearance: Brightness.dark,
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-          decoration: BoxDecoration(
-            color: AppColors.navBg,
-            border: Border(top: BorderSide(color: AppColors.divider)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+          child: Stack(
             children: [
-              KeyBar(onKey: _onKey, onLock: _onLock, modifiers: _mods, enabled: control),
+              Positioned.fill(child: _screen()),
+              if (!showBar) Positioned(right: 6, bottom: 6, child: _barToggle(show: true, size: 36)),
             ],
           ),
         ),
+        if (showBar)
+          Container(
+            padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
+            decoration: BoxDecoration(
+              color: AppColors.navBg,
+              border: Border(top: BorderSide(color: AppColors.divider)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: KeyBar(onKey: _onKey, onLock: _onLock, modifiers: _mods, enabled: control),
+                ),
+                const SizedBox(width: 4),
+                _barToggle(show: false, size: KeyBar.keyHeight * 2 + 3),
+              ],
+            ),
+          ),
       ],
     );
   }
+
+  void _setBar(bool show) => ref.read(settingsProvider.notifier).update((s) => s.copyWith(terminalKeyBar: show));
+
+  /// Shows / hides the key bar (kept in the settings).
+  Widget _barToggle({required bool show, required double size}) => Semantics(
+    container: true,
+    button: true,
+    label: show ? 'Mostrar teclas' : 'Ocultar teclas',
+    excludeSemantics: true,
+    child: SizedBox(
+      width: show ? size : 30,
+      height: size,
+      child: Material(
+        color: show ? AppColors.navBg.withValues(alpha: 0.85) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: show ? BorderSide(color: AppColors.border) : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _setBar(show),
+          child: Icon(show ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 20, color: AppColors.muted),
+        ),
+      ),
+    ),
+  );
+
+  Widget _screen() => Container(
+    color: AppColors.terminalBg,
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    child: _error != null
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_error!, style: AppText.body.copyWith(color: AppColors.danger)),
+                const SizedBox(height: 12),
+                AppButton(label: 'Reintentar', style: AppButtonStyle.outline, onPressed: _connect),
+              ],
+            ),
+          )
+        : Semantics(
+            label: 'Terminal de la sesión',
+            child: TerminalTouchScroll(
+              terminal: _terminal,
+              lineHeight: MediaQuery.textScalerOf(context).scale(_fontSize) * _lineHeight,
+              enabled: !widget.observe,
+              child: TerminalView(
+                _terminal,
+                theme: terminalTheme,
+                textStyle: TerminalStyle(fontSize: _fontSize, height: _lineHeight, fontFamily: AppFonts.monoFamily),
+                readOnly: widget.observe,
+                keyboardAppearance: Brightness.dark,
+              ),
+            ),
+          ),
+  );
 }

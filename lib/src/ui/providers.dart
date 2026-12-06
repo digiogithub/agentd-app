@@ -374,6 +374,7 @@ class AppSettings {
     this.darkScheme = DarkScheme.standard,
     this.lightScheme = LightScheme.standard,
     this.voiceHeadsetMic = true,
+    this.terminalKeyBar = true,
   });
 
   final bool notifyWaiting;
@@ -415,6 +416,9 @@ class AppSettings {
   /// listening); false = the phone's microphone.
   final bool voiceHeadsetMic;
 
+  /// The terminal view shows its key bar (hidden with its own button).
+  final bool terminalKeyBar;
+
   AppSettings copyWith({
     bool? notifyWaiting,
     bool? notifyTurnDone,
@@ -432,6 +436,7 @@ class AppSettings {
     DarkScheme? darkScheme,
     LightScheme? lightScheme,
     bool? voiceHeadsetMic,
+    bool? terminalKeyBar,
   }) => AppSettings(
     notifyWaiting: notifyWaiting ?? this.notifyWaiting,
     notifyTurnDone: notifyTurnDone ?? this.notifyTurnDone,
@@ -449,6 +454,7 @@ class AppSettings {
     darkScheme: darkScheme ?? this.darkScheme,
     lightScheme: lightScheme ?? this.lightScheme,
     voiceHeadsetMic: voiceHeadsetMic ?? this.voiceHeadsetMic,
+    terminalKeyBar: terminalKeyBar ?? this.terminalKeyBar,
   );
 }
 
@@ -508,6 +514,7 @@ extension AppSettingsJson on AppSettings {
     'darkScheme': darkScheme.name,
     'lightScheme': lightScheme.name,
     'voiceHeadsetMic': voiceHeadsetMic,
+    'terminalKeyBar': terminalKeyBar,
   };
 }
 
@@ -544,6 +551,7 @@ AppSettings appSettingsFromJson(Object? json, {AppSettings fallback = const AppS
     darkScheme: DarkScheme.values.where((x) => x.name == json['darkScheme']).firstOrNull ?? fallback.darkScheme,
     lightScheme: LightScheme.values.where((x) => x.name == json['lightScheme']).firstOrNull ?? fallback.lightScheme,
     voiceHeadsetMic: b('voiceHeadsetMic', fallback.voiceHeadsetMic),
+    terminalKeyBar: b('terminalKeyBar', fallback.terminalKeyBar),
   );
 }
 

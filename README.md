@@ -81,7 +81,8 @@ Tap the terminal to open the phone's keyboard; it types straight into the sessio
 altgr apply to the next key, from the bar or the keyboard (ctrl then `c` = ctrl-c); a long press
 locks one until tapped again. altgr follows the Spanish layout (`2` → `@`, `e` → `€`, `º` → `\`).
 Keys are written to the session's terminal directly, so ctrl-c always gets through. Observar is
-read-only.
+read-only. The arrow at the bar's right hides it (a small arrow over the terminal brings it back);
+the choice is kept.
 
 ## Panel (work dashboard)
 

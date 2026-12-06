@@ -73,7 +73,7 @@ class KeyBar extends StatelessWidget {
   /// Compact keys (Termux-like) to leave the screen to the terminal: below
   /// the 44 px touch target of the rest of the app, on purpose (José,
   /// 2026-12-06); the keys are wide and spaced.
-  static const keyHeight = 34.0;
+  static const keyHeight = 28.0;
 
   @override
   Widget build(BuildContext context) => Column(

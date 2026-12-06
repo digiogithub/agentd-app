@@ -51,6 +51,8 @@ void main() {
     expect(appSettingsFromJson(<String, Object?>{}).voiceHeadsetMic, isTrue);
     expect(appSettingsFromJson({'voiceHeadsetMic': 'no'}).voiceHeadsetMic, isTrue);
     expect(const AppSettings().copyWith(voiceHeadsetMic: false).voiceHeadsetMic, isFalse);
+    expect(appSettingsFromJson(const AppSettings(terminalKeyBar: false, muted: []).toJson()).terminalKeyBar, isFalse);
+    expect(appSettingsFromJson(<String, Object?>{}).terminalKeyBar, isTrue);
   });
 
   test('broken or missing settings fall back to defaults without sample mutes', () {

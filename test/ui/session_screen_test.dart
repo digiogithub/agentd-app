@@ -1,6 +1,8 @@
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/sample_data.dart';
+import 'package:agentd_app/src/ui/providers.dart';
 import 'package:agentd_app/src/ui/screens/session_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm/xterm.dart' show TerminalView;
@@ -137,6 +139,21 @@ void main() {
       final pty = f.sessions.ptys.last;
       expect(f.sessions.calls.where((c) => c.method == 'terminal').last.arg, true);
       expect(pty.resizes, isEmpty);
+    });
+
+    testWidgets('the key bar hides and shows, and the choice is kept', (tester) async {
+      await pumpUi(tester, SessionScreen(session: _session('claude@webapp'), initialTab: SessionTab.terminal));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Escape'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Ocultar teclas'));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Escape'), findsNothing);
+      final container = ProviderScope.containerOf(tester.element(find.byType(SessionScreen)));
+      expect(container.read(settingsProvider).terminalKeyBar, isFalse);
+      await tester.tap(find.bySemanticsLabel('Mostrar teclas'));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Escape'), findsOneWidget);
+      expect(container.read(settingsProvider).terminalKeyBar, isTrue);
     });
 
     testWidgets('Observar reattaches read-only', (tester) async {

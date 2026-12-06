@@ -205,6 +205,9 @@ Added on 2026-12-06, version 1.23.0, asked by José. `ui/widgets/key_bar.dart` +
   (letters, `@`/space, `[ \ ] ^ _`, `?`, digits 2-8), alt = ESC prefix, altgr = Spanish keyboard
   AltGr layer (`altGrEs`: `| @ # ~ € ¬ \ [ ] { }`). Assumption: AltGr means the ES layout's third
   level, not ctrl+alt.
+- Compact (1.24.0): 28 px keys, 4 px bar padding, no hint line. A down arrow at the bar's right
+  hides it, a translucent up arrow over the terminal's corner shows it; kept in
+  `AppSettings.terminalKeyBar` (JSON `terminalKeyBar`, default true).
 
 ## Broadcast prompt (selection mode of the Agents list)
 
