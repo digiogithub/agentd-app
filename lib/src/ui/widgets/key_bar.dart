@@ -35,8 +35,8 @@ const terminalKeyRows = [
     TermKey('ctrl', 'Control', 'ctrl', modifier: TermModifier.ctrl),
     TermKey('alt', 'Alt', 'alt', modifier: TermModifier.alt),
     TermKey('altgr', 'Alt Gr', 'altgr', modifier: TermModifier.altGr),
-    TermKey('inicio', 'Inicio', 'home', key: TerminalKey.home),
-    TermKey('fin', 'Fin', 'end', key: TerminalKey.end),
+    TermKey('home', 'Inicio', 'home', key: TerminalKey.home),
+    TermKey('end', 'Fin', 'end', key: TerminalKey.end),
   ],
   [
     TermKey('←', 'Izquierda', 'left', key: TerminalKey.arrowLeft),

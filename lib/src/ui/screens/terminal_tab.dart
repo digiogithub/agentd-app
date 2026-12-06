@@ -254,16 +254,6 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
             mainAxisSize: MainAxisSize.min,
             children: [
               KeyBar(onKey: _onKey, onLock: _onLock, modifiers: _mods, enabled: control),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
-                  control
-                      ? 'Control: toca la terminal para abrir el teclado. ctrl, alt y altgr se suman a la siguiente tecla (mantén pulsado para fijarlos). Desliza el dedo o usa pg↑ / pg↓ para desplazarte.'
-                      : 'Observar: solo lectura, nadie ve tus pulsaciones.',
-                  style: AppFonts.inter(size: 11.5, color: AppColors.muted),
-                ),
-              ),
             ],
           ),
         ),

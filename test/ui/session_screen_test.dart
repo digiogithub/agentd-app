@@ -61,7 +61,6 @@ void main() {
       await settle(tester);
       expect(find.byType(TerminalView), findsOneWidget);
       expect(f.sessions.calls.where((c) => c.method == 'terminal').single.arg, false);
-      expect(find.textContaining('Control: toca la terminal para abrir el teclado.'), findsOneWidget);
       // No line input nor Interrumpir: the phone's keyboard types in the terminal.
       expect(find.byType(TextField), findsNothing);
       expect(find.text('Interrumpir'), findsNothing);
@@ -145,7 +144,6 @@ void main() {
       await settle(tester);
       await tester.tap(find.bySemanticsLabel('Cambiar modo de control'));
       await settle(tester);
-      expect(find.text('Observar: solo lectura, nadie ve tus pulsaciones.'), findsOneWidget);
       expect(f.sessions.calls.where((c) => c.method == 'terminal').map((c) => c.arg), [false, true]);
       expect(f.sessions.ptys.first.closed, isTrue);
     });

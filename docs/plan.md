@@ -192,7 +192,7 @@ Spec: `agentd/docs/plans/agentd/workspace-ux_plan.md` (same behaviour on the des
 
 Added on 2026-12-06, version 1.23.0, asked by José. `ui/widgets/key_bar.dart` + `ui/screens/terminal_tab.dart`.
 
-- Two rows: `esc tab ctrl alt altgr inicio fin` and `← ↓ ↑ → pg↑ pg↓ ⏎`. No line input and no
+- Two rows: `esc tab ctrl alt altgr home end` and `← ↓ ↑ → pg↑ pg↓ ⏎`. No line input and no
   Interrumpir in the terminal (Interrumpir stays in the session's "Más acciones"): tapping the
   terminal opens the phone's keyboard, which types straight into it.
 - Everything typed (keyboard or bar) is written to the attached PTY as bytes, for every source,
