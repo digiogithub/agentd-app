@@ -82,11 +82,11 @@ void main() {
       // Bar keys are bytes on the PTY, never the daemon's keys op (which
       // may refuse while something is typed).
       pty.written.clear();
-      for (final k in ['Escape', 'Tabulador', 'Arriba', 'Inicio', 'Fin', 'Página arriba', 'Página abajo', 'Intro']) {
+      for (final k in ['Escape', 'Tabulador', 'Arriba', 'Inicio', 'Fin', 'Página arriba', 'Página abajo', 'Virgulilla', 'Barra vertical', 'Intro']) {
         await tester.tap(find.bySemanticsLabel(k));
       }
       await tester.pump();
-      expect(pty.written, ['\x1b', '\t', '\x1b[A', '\x1b[H', '\x1b[F', '\x1b[5~', '\x1b[6~', '\r']);
+      expect(pty.written, ['\x1b', '\t', '\x1b[A', '\x1b[H', '\x1b[F', '\x1b[5~', '\x1b[6~', '~', '|', '\r']);
       expect(f.sessions.calls.where((c) => c.method == 'keys'), isEmpty);
 
       // ctrl + a bar key: xterm's modified sequence, then ctrl goes off.
@@ -96,6 +96,13 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Derecha'));
       await tester.pump();
       expect(pty.written, ['\x1b[1;5C', '\x1b[C']);
+
+      // alt + a character key: ESC prefix.
+      pty.written.clear();
+      await tester.tap(find.bySemanticsLabel('Alt'));
+      await tester.tap(find.bySemanticsLabel('Barra vertical'));
+      await tester.pump();
+      expect(pty.written, ['\x1b|']);
     });
 
     testWidgets('modifiers add to the next character typed on the keyboard', (tester) async {
@@ -107,7 +114,12 @@ void main() {
       pty.written.clear();
       // The phone's keyboard: one character per edit of the input connection.
       Future<void> type(String c) async {
-        tester.testTextInput.updateEditingValue(TextEditingValue(text: c, selection: TextSelection.collapsed(offset: c.length)));
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: c,
+            selection: TextSelection.collapsed(offset: c.length),
+          ),
+        );
         await tester.pump();
       }
 

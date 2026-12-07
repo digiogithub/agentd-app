@@ -1,5 +1,6 @@
 // Key bar of the terminal view, Termux style: two rows with esc, tab, the
-// modifiers (ctrl, alt, altgr), home / end, arrows, page up / down and enter.
+// modifiers (ctrl, alt, altgr), home / end, `~`, arrows, page up / down, `|`
+// and enter.
 // A modifier applies to the next key: one of the bar or a character typed
 // on the phone's keyboard.
 
@@ -16,7 +17,7 @@ enum TermModifier { ctrl, alt, altGr }
 enum ModState { off, armed, locked }
 
 class TermKey {
-  const TermKey(this.label, this.semantic, this.name, {this.key, this.modifier});
+  const TermKey(this.label, this.semantic, this.name, {this.key, this.modifier, this.text});
   final String label; // shown on the key
   final String semantic; // Spanish accessibility label
   final String name; // abstract key name (agentd act names)
@@ -26,6 +27,9 @@ class TermKey {
 
   /// Set for ctrl / alt / altgr: a modifier, not a key.
   final TermModifier? modifier;
+
+  /// A character typed as is (`~`, `|`): hard to reach on a phone keyboard.
+  final String? text;
 }
 
 const terminalKeyRows = [
@@ -37,6 +41,7 @@ const terminalKeyRows = [
     TermKey('altgr', 'Alt Gr', 'altgr', modifier: TermModifier.altGr),
     TermKey('home', 'Inicio', 'home', key: TerminalKey.home),
     TermKey('end', 'Fin', 'end', key: TerminalKey.end),
+    TermKey('~', 'Virgulilla', 'tilde', text: '~'),
   ],
   [
     TermKey('←', 'Izquierda', 'left', key: TerminalKey.arrowLeft),
@@ -45,6 +50,7 @@ const terminalKeyRows = [
     TermKey('→', 'Derecha', 'right', key: TerminalKey.arrowRight),
     TermKey('pg↑', 'Página arriba', 'pgup', key: TerminalKey.pageUp),
     TermKey('pg↓', 'Página abajo', 'pgdown', key: TerminalKey.pageDown),
+    TermKey('|', 'Barra vertical', 'pipe', text: '|'),
     TermKey('⏎', 'Intro', 'enter', key: TerminalKey.enter),
   ],
 ];
@@ -52,14 +58,7 @@ const terminalKeyRows = [
 final terminalKeys = [for (final r in terminalKeyRows) ...r];
 
 class KeyBar extends StatelessWidget {
-  const KeyBar({
-    super.key,
-    required this.onKey,
-    this.onLock,
-    this.modifiers = const {},
-    this.enabled = true,
-    this.rows = terminalKeyRows,
-  });
+  const KeyBar({super.key, required this.onKey, this.onLock, this.modifiers = const {}, this.enabled = true, this.rows = terminalKeyRows});
 
   /// A tap: a key, or a modifier to arm / release.
   final ValueChanged<TermKey> onKey;
@@ -120,11 +119,7 @@ class KeyBar extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Text(
                     k.label,
-                    style: AppFonts.mono(
-                      size: 12,
-                      weight: FontWeight.w500,
-                      color: locked ? AppColors.text : (on ? AppColors.accentLight : AppColors.text),
-                    ),
+                    style: AppFonts.mono(size: 12, weight: FontWeight.w500, color: locked ? AppColors.text : (on ? AppColors.accentLight : AppColors.text)),
                   ),
                 ),
               ),
@@ -180,7 +175,20 @@ String? ctrlChar(String c) {
   if (u >= 0x61 && u <= 0x7a) return String.fromCharCode(u - 0x60); // a-z
   if (u >= 0x41 && u <= 0x5a) return String.fromCharCode(u - 0x40); // A-Z
   if (u >= 0x5b && u <= 0x5f) return String.fromCharCode(u - 0x40); // [ \ ] ^ _
-  const special = {'@': '\x00', ' ': '\x00', '2': '\x00', '?': '\x7f', '8': '\x7f', '3': '\x1b', '4': '\x1c', '5': '\x1d', '6': '\x1e', '7': '\x1f', '/': '\x1f', '-': '\x1f'};
+  const special = {
+    '@': '\x00',
+    ' ': '\x00',
+    '2': '\x00',
+    '?': '\x7f',
+    '8': '\x7f',
+    '3': '\x1b',
+    '4': '\x1c',
+    '5': '\x1d',
+    '6': '\x1e',
+    '7': '\x1f',
+    '/': '\x1f',
+    '-': '\x1f',
+  };
   return special[c];
 }
 

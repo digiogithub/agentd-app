@@ -14,12 +14,7 @@ void main() {
         home: SizedBox(
           width: 400,
           height: 300,
-          child: TerminalTouchScroll(
-            terminal: terminal,
-            lineHeight: 10,
-            enabled: enabled,
-            child: TerminalView(terminal, readOnly: true),
-          ),
+          child: TerminalTouchScroll(terminal: terminal, lineHeight: 10, enabled: enabled, child: TerminalView(terminal, readOnly: true)),
         ),
       ),
     );
@@ -72,7 +67,10 @@ void main() {
     expect(String.fromCharCodes(keyBytes('pgdown')!), '\x1b[6~');
     expect(String.fromCharCodes(keyBytes('home')!), '\x1b[H');
     expect(String.fromCharCodes(keyBytes('end')!), '\x1b[F');
-    expect(terminalKeys.map((k) => k.name), containsAll(['esc', 'tab', 'ctrl', 'alt', 'altgr', 'home', 'end', 'pgup', 'pgdown', 'up', 'down', 'left', 'right']));
+    expect(
+      terminalKeys.map((k) => k.name),
+      containsAll(['esc', 'tab', 'ctrl', 'alt', 'altgr', 'home', 'end', 'pgup', 'pgdown', 'up', 'down', 'left', 'right', 'tilde', 'pipe']),
+    );
   });
 
   test('modifiers on a typed character', () {

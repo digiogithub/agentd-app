@@ -186,7 +186,10 @@ class _TerminalTabState extends ConsumerState<TerminalTab> {
     }
     final ctrl = _on(TermModifier.ctrl);
     final alt = _on(TermModifier.alt);
+    final altGr = _on(TermModifier.altGr);
     _releaseArmed();
+    final text = k.text;
+    if (text != null) return _send(applyModifiers(text, ctrl: ctrl, alt: alt, altGr: altGr));
     // Through the terminal: it knows the program's cursor and keypad modes.
     _fromBar = true;
     try {

@@ -77,7 +77,7 @@ bottom sends the text as a prompt to each picked agent at once.
 ## Terminal
 
 Tap the terminal to open the phone's keyboard; it types straight into the session. The key bar
-(Termux style) has `esc tab ctrl alt altgr home end` and `← ↓ ↑ → pg↑ pg↓ ⏎`. ctrl, alt and
+(Termux style) has `esc tab ctrl alt altgr home end ~` and `← ↓ ↑ → pg↑ pg↓ | ⏎`. ctrl, alt and
 altgr apply to the next key, from the bar or the keyboard (ctrl then `c` = ctrl-c); a long press
 locks one until tapped again. altgr follows the Spanish layout (`2` → `@`, `e` → `€`, `º` → `\`).
 Keys are written to the session's terminal directly, so ctrl-c always gets through. Observar is
