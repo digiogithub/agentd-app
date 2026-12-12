@@ -19,6 +19,7 @@ import 'screens/hosts_screen.dart';
 import 'screens/mailbox_screen.dart';
 import 'screens/panel_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/team_link_screen.dart';
 import 'screens/team_screen.dart';
 import 'theme.dart';
 import 'widgets/bottom_nav.dart';
@@ -151,14 +152,16 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     _shell.currentState?.select(0);
   }
 
-  /// An `agentd://relay?...` invite opened from another app (or the camera):
-  /// Añadir host with the link filled in. The link is never logged.
+  /// An invite opened from another app (or the camera): `agentd://relay?...`
+  /// is Añadir host and `agentd://team?...` Unirse a un equipo, with the link
+  /// filled in. The link is never logged.
   void _openLink(Uri uri) {
-    if (uri.scheme != 'agentd' || uri.host != 'relay') return;
+    if (uri.scheme != 'agentd' || (uri.host != 'relay' && uri.host != 'team')) return;
+    final link = uri.toString();
     void push() {
       final nav = _navigator.currentState;
       if (nav == null) return;
-      nav.push(MaterialPageRoute<void>(builder: (_) => AddHostScreen(relayLink: uri.toString())));
+      nav.push(MaterialPageRoute<void>(builder: (_) => uri.host == 'team' ? TeamLinkScreen(link: link) : AddHostScreen(relayLink: link)));
     }
 
     // A cold start delivers the link before the navigator exists.

@@ -65,7 +65,7 @@ Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? setti
       provisionServiceProvider.overrideWithValue(data.provision),
       hostKeyPromptsProvider.overrideWithValue(data.hostKeyPrompts),
       if (Platform.isAndroid) backgroundBridgeProvider.overrideWithValue(MethodChannelBackgroundBridge()),
-      // agentd://relay?... invite links opened from another app.
+      // agentd://relay?... and agentd://team?... invite links opened from another app.
       if (Platform.isAndroid || Platform.isIOS) appLinksProvider.overrideWithValue(AppLinks().uriLinkStream),
     ],
     child: const AgentdApp(),

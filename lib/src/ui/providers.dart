@@ -46,15 +46,37 @@ final devicesRepositoryProvider = Provider<DevicesRepository>((ref) => FakeDevic
 final teamRepositoryProvider = Provider<TeamRepository>((ref) => FakeTeamRepository());
 
 /// The teams a host's daemon is linked to (empty when none or unsupported).
-final teamStatusProvider = FutureProvider.autoDispose.family<List<TeamStatus>, String>(
-  (ref, hostId) async {
+final teamStatusProvider = AsyncNotifierProvider.autoDispose.family<TeamStatusNotifier, List<TeamStatus>, String>(TeamStatusNotifier.new, retry: (_, _) => null);
+
+class TeamStatusNotifier extends AsyncNotifier<List<TeamStatus>> {
+  TeamStatusNotifier(this.hostId);
+  final String hostId;
+
+  @override
+  Future<List<TeamStatus>> build() {
+    final repo = ref.watch(teamRepositoryProvider);
     // Read again on team status/roster events.
-    final sub = ref.watch(teamRepositoryProvider).events(hostId).where((e) => e.kind == 'status' || e.kind == 'roster').listen((_) => ref.invalidateSelf());
+    final sub = repo.events(hostId).where((e) => e.kind == 'status' || e.kind == 'roster').listen((e) {
+      if (e.isUnlinked) _drop(e.team);
+      ref.invalidateSelf();
+    });
     ref.onDispose(sub.cancel);
-    return ref.watch(teamRepositoryProvider).status(hostId);
-  },
-  retry: (_, _) => null,
-);
+    return repo.status(hostId);
+  }
+
+  /// The host left [team]: it goes now, also when the next read fails, with
+  /// what the app kept about it (the host may join it again later).
+  void _drop(String team) {
+    final now = state.value;
+    if (now != null) state = AsyncData([for (final t in now) if (t.team != team) t]);
+    final k = (host: hostId, team: team);
+    ref.invalidate(teamBoardViewProvider(k));
+    ref.invalidate(teamLeaseEscalationsProvider(k));
+  }
+}
+
+/// Whether the host's daemon can leave a team (agentd `team_unlink`).
+final teamCanUnlinkProvider = FutureProvider.autoDispose.family<bool, String>((ref, hostId) => ref.watch(teamRepositoryProvider).canUnlink(hostId), retry: (_, _) => null);
 
 /// One team of one host: the key of the team providers.
 typedef TeamRef = ({String host, String team});
@@ -220,12 +242,17 @@ final teamWaitingProvider = FutureProvider.autoDispose.family<List<(TeamStatus, 
 final backgroundBridgeProvider = Provider<BackgroundBridge>((ref) => NoopBackgroundBridge());
 
 /// Links that opened the app (app_links in main.dart; nothing in tests and
-/// on the fakes). `agentd://relay?...` opens Añadir host with the invite.
+/// on the fakes). `agentd://relay?...` opens Añadir host with the invite,
+/// `agentd://team?...` opens Unirse a un equipo.
 final appLinksProvider = Provider<Stream<Uri>>((ref) => const Stream.empty());
 
 /// Opens the QR scanner and completes with the scanned invite text (null
 /// when closed). The camera screen by default; tests override it.
 final qrScannerProvider = Provider<Future<String?> Function(BuildContext context)>((ref) => QrScanScreen.open);
+
+/// The scanner of a team invite (`agentd://team?...`), used like
+/// [qrScannerProvider].
+final teamQrScannerProvider = Provider<Future<String?> Function(BuildContext context)>((ref) => QrScanScreen.openTeam);
 
 /// Push notifications (FCM in main.dart; nothing in tests and on the fakes).
 final pushMessagingProvider = Provider<PushMessaging>((ref) => const NoopPushMessaging());

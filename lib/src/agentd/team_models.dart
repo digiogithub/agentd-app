@@ -59,7 +59,7 @@ String teamAskStateWire(TeamAskState s) => switch (s) {
 
 /// One entry of `team_status`.
 class AgentdTeamStatus {
-  const AgentdTeamStatus({required this.team, this.user = '', this.role = '', this.state = '', this.rosterVersion = 0, this.hubRoute = '', this.members = 0, this.since, this.lastError, this.hostKey = '', this.hostLabel = ''});
+  const AgentdTeamStatus({required this.team, this.user = '', this.role = '', this.state = '', this.rosterVersion = 0, this.hubRoute = '', this.members = 0, this.since, this.lastError, this.hostKey = '', this.hostLabel = '', this.relayUrl = ''});
   factory AgentdTeamStatus.fromJson(Json j) => AgentdTeamStatus(
     team: _s(j['team']),
     user: _s(j['user']),
@@ -72,6 +72,7 @@ class AgentdTeamStatus {
     lastError: jsonStrOrNull(j['last_error']),
     hostKey: _s(j['host_key']),
     hostLabel: _s(j['host_label']),
+    relayUrl: _s(j['relay_url']),
   );
   final String team;
   final String user;
@@ -87,6 +88,9 @@ class AgentdTeamStatus {
   final String hostKey;
   final String hostLabel;
 
+  /// The relay the team's hub is reached through ('' on older daemons).
+  final String relayUrl;
+
   TeamStatus toContract() => TeamStatus(
     team: team,
     user: user,
@@ -98,6 +102,8 @@ class AgentdTeamStatus {
     lastError: lastError,
     hostKey: hostKey,
     hostLabel: hostLabel,
+    relayUrl: relayUrl,
+    hubRoute: hubRoute,
   );
 }
 
@@ -472,6 +478,9 @@ TeamOutboxItem teamOutboxItemFromJson(Json j) => TeamOutboxItem(
 /// [message] is another error.
 String? unknownEventKind(String message) => RegExp(r'unknown kind "([^"]+)"').firstMatch(message)?.group(1);
 
+/// `info.features` entry of daemons that serve `team_unlink`.
+const teamUnlinkFeature = 'team_unlink';
+
 const teamEventKinds = ['team.status', 'team.roster', 'team.pending', 'team.ask', 'team.outbox', 'team.board', 'team.lease', 'team.loop', 'team.group'];
 
 /// The `team_*` ops (humans; relay owner devices with scope >= operate;
@@ -482,6 +491,26 @@ extension AgentdTeamOps on AgentdClient {
   Future<List<AgentdTeamStatus>> teamStatus({String? team}) async {
     final r = await _team('team_status', {'team': ?team});
     return [for (final t in _l(r['teams'])) AgentdTeamStatus.fromJson(_m(t))];
+  }
+
+  /// The daemon pairs with the hub (30 s) or says goodbye to it (10 s) before
+  /// it answers.
+  static const _hubDeadline = Duration(seconds: 45);
+
+  /// `team_join_link`: redeems an invite [link] (a secret); answers the user.
+  Future<String> teamJoinLink(String link, {String? user, String? display}) async =>
+      _s(jsonMap(await call('team_join_link', {'link': link, 'user': ?user, 'display': ?display}, _hubDeadline))['user']);
+
+  /// `team_unlink` (`info.features` [teamUnlinkFeature]).
+  Future<TeamUnlinkResult> teamUnlink(String team, {bool force = false}) async {
+    final r = jsonMap(await call('team_unlink', {'team': team, if (force) 'force': true}, _hubDeadline));
+    return TeamUnlinkResult(
+      team: _s(r['team']),
+      sessions: _sl(r['sessions']),
+      droppedMessages: _i(r['dropped_messages']),
+      cancelledAsks: _i(r['cancelled_asks']),
+      inRoster: _b(r['in_roster']),
+    );
   }
 
   Future<AgentdTeamMembers> teamMembers(String team) async => AgentdTeamMembers.fromJson(await _team('team_members', {'team': team}));

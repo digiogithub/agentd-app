@@ -203,6 +203,10 @@ class HostConfig {
   /// sessions (the daemon answers `forbidden` to the others).
   bool get canBacklog => !isRelay || (canOperate && relay?.kind != 'guest' && (relay?.sessions.isEmpty ?? true));
 
+  /// May link this host to a team and unlink it: the same devices as
+  /// [canBacklog] (agentd's relay gate for host-wide team ops).
+  bool get canManageTeams => canBacklog;
+
   /// May list and revoke every device paired with the host: a human on SSH,
   /// or an owner relay device with the admin scope that is not limited to
   /// some sessions. Any other relay device sees and revokes only itself.
@@ -575,7 +579,6 @@ abstract class HostsRepository {
   Future<HostConfig> enrollWithPassword(HostConfig config, String password);
 }
 
-final _relayLinkStart = RegExp(r'agentd://relay\?', caseSensitive: false);
 final _relayLinkBody = RegExp(r'^[A-Za-z0-9\-._~%+&=:/]*');
 final _relayLinkLine = RegExp(r'\r\n|\n|\r');
 
@@ -586,11 +589,17 @@ final _relayLinkLine = RegExp(r'\r\n|\n|\r');
 /// following lines that hold nothing but link characters (a wrapped link);
 /// the second one is the first line alone. Nothing is validated here: the
 /// caller parses the candidates in order.
-List<String> relayLinkCandidates(String text) {
-  final m = _relayLinkStart.firstMatch(text);
+List<String> relayLinkCandidates(String text) => _linkCandidates(text, 'relay');
+
+/// The `agentd://team?...` invite links that [text] may hold, with the same
+/// rules as [relayLinkCandidates].
+List<String> teamLinkCandidates(String text) => _linkCandidates(text, 'team');
+
+List<String> _linkCandidates(String text, String kind) {
+  final m = RegExp('agentd://$kind\\?', caseSensitive: false).firstMatch(text);
   if (m == null) return const [];
   // A sentence's full stop is not part of the link.
-  String link(String body) => 'agentd://relay?${body.replaceFirst(RegExp(r'\.+$'), '')}';
+  String link(String body) => 'agentd://$kind?${body.replaceFirst(RegExp(r'\.+$'), '')}';
   final lines = text.substring(m.end).split(_relayLinkLine);
   final first = _relayLinkBody.stringMatch(lines.first) ?? '';
   final joined = StringBuffer(first);
@@ -1322,16 +1331,27 @@ class TeamStatus {
     this.lastError,
     this.hostKey = '',
     this.hostLabel = '',
+    this.relayUrl = '',
+    this.hubRoute = '',
   });
   final String team;
+
+  /// Where the team's hub is reached: the relay ('' on older daemons) and the
+  /// hub's route on it. Teams of one host may live on different hubs.
+  final String relayUrl;
+  final String hubRoute;
+
+  /// `relay.example · abcdef…`, '' when nothing is known.
+  String get hubLabel => teamHubLabel(relayUrl, hubRoute);
 
   /// The daemon's team host key (X25519, base64url) and its default label:
   /// what the genesis roster lists for this host ('' when not reported).
   final String hostKey;
   final String hostLabel;
 
-  /// Linked through the bootstrap invite with no roster yet: this user's app
-  /// creates the team by signing the genesis roster.
+  /// Linked with no roster yet. After the bootstrap invite this user's app
+  /// creates the team by signing the genesis roster; a member who waits for
+  /// an admin may look the same (the daemon does not tell them apart).
   bool get needsGenesis => state == TeamLinkState.pending && rosterVersion == 0;
 
   /// This host's user in the team.
@@ -1344,6 +1364,45 @@ class TeamStatus {
   final String? lastError;
 
   bool get isAdmin => role == TeamRole.admin;
+}
+
+/// Short label of a hub: the relay's host (and port when it has one) plus the
+/// start of the hub's route.
+String teamHubLabel(String relayUrl, String hubRoute) {
+  final u = Uri.tryParse(relayUrl);
+  final host = u == null || u.host.isEmpty ? '' : (u.hasPort ? '${u.host}:${u.port}' : u.host);
+  final route = hubRoute.length > 6 ? '${hubRoute.substring(0, 6)}…' : hubRoute;
+  return [host, route].where((s) => s.isNotEmpty).join(' · ');
+}
+
+/// A checked team invite link. [link] carries a one-time code: never log it,
+/// never store it.
+class TeamInvite {
+  const TeamInvite({required this.link, required this.team, required this.relayUrl, required this.hubRoute, required this.bootstrap});
+  final String link;
+  final String team;
+  final String relayUrl;
+  final String hubRoute;
+
+  /// The invite `agentd-hub init` prints: the first admin redeems it and then
+  /// creates the team by signing its first roster.
+  final bool bootstrap;
+
+  String get hubLabel => teamHubLabel(relayUrl, hubRoute);
+}
+
+/// What `team_unlink` did on the host.
+class TeamUnlinkResult {
+  const TeamUnlinkResult({required this.team, this.sessions = const [], this.droppedMessages = 0, this.cancelledAsks = 0, this.inRoster = false});
+  final String team;
+
+  /// Sessions that left the team's channels.
+  final List<String> sessions;
+  final int droppedMessages;
+  final int cancelledAsks;
+
+  /// The signed roster still lists this host: an admin has to remove it.
+  final bool inRoster;
 }
 
 /// A device key listed in the roster.
@@ -1872,6 +1931,9 @@ class TeamEvent {
   final String state;
   final String reason;
 
+  /// The host left [team] (`team.status` of a `team_unlink`).
+  bool get isUnlinked => kind == 'status' && state == 'unlinked';
+
   /// A lease request that reached the holder's owner and the stewards.
   bool get isLeaseEscalation => kind == 'lease' && state == 'requested' && teamLeaseEscalations.contains(reason);
 }
@@ -1883,6 +1945,24 @@ const teamLeaseEscalations = {'deadlock', 'refused', 'unanswered', 'eta_passed'}
 abstract class TeamRepository {
   /// The teams [hostId]'s daemon is linked to (empty when none).
   Future<List<TeamStatus>> status(String hostId);
+
+  /// Checks a pasted or scanned invite on this device only (nothing is
+  /// sent). Throws [TeamFailure.invalid] without the link in the message.
+  TeamInvite parseInvite(String text);
+
+  /// Redeems [invite] on [hostId]'s daemon and answers the team user it asked
+  /// for. An empty [user] is the host's own user name. An admin has to approve
+  /// it, or with a bootstrap invite [createGenesis] follows.
+  /// [TeamFailure.conflict]: already linked to a team with that name;
+  /// [TeamFailure.forbidden]: the hub refused the invite.
+  Future<String> joinLink(String hostId, TeamInvite invite, {String user = '', String display = ''});
+
+  /// Whether [hostId]'s daemon can leave a team ([unlink]).
+  Future<bool> canUnlink(String hostId);
+
+  /// Takes the host out of [team]. [TeamFailure.conflict] (with the daemon's
+  /// message): it is the only host of an admin; [force] unlinks anyway.
+  Future<TeamUnlinkResult> unlink(String hostId, String team, {bool force = false});
 
   /// `team.*` events of [hostId] while listened to.
   Stream<TeamEvent> events(String hostId);

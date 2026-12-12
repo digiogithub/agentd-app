@@ -677,6 +677,26 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
   event (pending members or devices changed): subscribed to and re-reads Pendientes; older daemons
   refuse the kind and the subscription falls back without it.
 
+## Several teams per host: join by link, unlink, hub (1.26.0, 2026-12-12)
+
+- `relay/team_invite.dart` mirrors agentd `internal/team/invite.go` (plus: a repeated query field is
+  refused). It only validates and shows team, relay host and hub route; the daemon redeems the link
+  (`team_join_link`). The link holds a one-time code: never logged, and `joinLink` drops the daemon's
+  error text because it may quote it.
+- `screens/team_link_screen.dart`: Ajustes > Equipo > Unirse a un equipo (also without any team),
+  `teamQrScannerProvider`, and the deep link `agentd://team` (Android intent filter; iOS takes the
+  whole scheme). Hosts offered: online, agentd, `HostConfig.canManageTeams` (as `canBacklog`).
+- A pending team with roster version 0 is either a bootstrap invite or a member who waits for an admin,
+  and `team_status` does not say which. `TeamScreen.bootstrap` knows it right after the join; opened
+  later, the screen shows both cards. The daemon checks the genesis against the invite anyway.
+- `team_unlink {team, force?}` (agentd `info.features` `team_unlink`): header button of `TeamScreen`.
+  `conflict` (only admin host) shows the daemon's message and a second confirmation that sends `force`.
+- `team.status` with state `unlinked`: `TeamStatusNotifier` drops the team at once (also when the next
+  read fails) and resets its board view and lease escalations; an open `TeamScreen` says the host left.
+- `team_status.teams[].relay_url` (absent on older daemons) + `hub_route` = `TeamStatus.hubLabel`.
+- Tests: `test/relay/team_invite_test.dart`, `test/ui/team_link_test.dart`,
+  `test/data/team_repository_test.dart`.
+
 ## Team groups (AGED-US-0075, design §18)
 
 - Core (`lib/src/team/`): roster `groups[]`, `channels[].group`, `members[].since`,

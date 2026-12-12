@@ -1,5 +1,6 @@
-// Scans the QR that `agentd relay invite` prints on the host. The screen pops
-// with the scanned text once it holds an agentd://relay invite; the caller
+// Scans the QR that `agentd relay invite` prints on the host, or a team
+// invite's ([QrScanScreen.team]). The screen pops with the scanned text once
+// it holds an agentd://relay (agentd://team) invite; the caller
 // sends it through the same path as a pasted link. The camera is the
 // mobile_scanner plugin (CameraX + ML Kit on Android, AVFoundation + Vision on
 // iOS); tests pass their own [QrScanScreen.preview].
@@ -16,13 +17,19 @@ import '../widgets/common.dart';
 typedef QrPreviewBuilder = Widget Function(BuildContext context, void Function(String text) onCode);
 
 class QrScanScreen extends StatefulWidget {
-  const QrScanScreen({super.key, this.preview});
+  const QrScanScreen({super.key, this.preview, this.team = false});
+
+  /// Looks for a team invite instead of a host one.
+  final bool team;
 
   /// Replaces the camera (tests).
   final QrPreviewBuilder? preview;
 
   /// Opens the scanner; the scanned invite text, or null when closed.
   static Future<String?> open(BuildContext context) => Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => const QrScanScreen()));
+
+  /// As [open], for a team invite.
+  static Future<String?> openTeam(BuildContext context) => Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => const QrScanScreen(team: true)));
 
   @override
   State<QrScanScreen> createState() => _QrScanScreenState();
@@ -35,7 +42,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
   // The scanned text is a secret (the invite code): never logged.
   void _onCode(String text) {
     if (_done || !mounted) return;
-    if (relayLinkCandidates(text).isEmpty) {
+    if ((widget.team ? teamLinkCandidates(text) : relayLinkCandidates(text)).isEmpty) {
       if (!_foreign) setState(() => _foreign = true);
       return;
     }
@@ -66,7 +73,9 @@ class _QrScanScreenState extends State<QrScanScreen> {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                _foreign
+                widget.team
+                    ? (_foreign ? 'Ese QR no es una invitación de equipo. Pide a un admin del equipo una nueva.' : 'Apunta al QR de la invitación del equipo.')
+                    : _foreign
                     ? 'Ese QR no es una invitación de agentd. Apunta al que muestra agentd relay invite.'
                     : 'Apunta al QR que muestra agentd relay invite en el host.',
                 key: const ValueKey('qr-scan-hint'),

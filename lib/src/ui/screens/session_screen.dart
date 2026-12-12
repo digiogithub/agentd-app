@@ -111,6 +111,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final observe = _observe || !canOperate;
     // Team channels: agentd sessions on hosts linked to a team.
     final teams = _hasChat && canOperate ? [for (final t in ref.watch(teamStatusProvider(s.hostId)).value ?? const <TeamStatus>[]) t.team] : const <String>[];
+    // The host left that team: forget the sheet's last result.
+    if (_teamChange?.join case final j? when !teams.contains(j.team)) _teamChange = null;
     final subtitle = _tab == SessionTab.terminal
         ? [if (host.isNotEmpty) host, ?_size, if (observe) 'observando'].join(' · ')
         : [if (host.isNotEmpty) host, ?s.cwd, if (s.turn != null) 'turno ${s.turn}'].join(' · ');

@@ -122,6 +122,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Claro'), 300);
+    await tester.ensureVisible(find.text('Claro'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Claro'));
     await tester.pumpAndSettle();
     expect(AppColors.palette, same(AppPalette.light));

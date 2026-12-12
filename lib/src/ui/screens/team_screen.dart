@@ -227,10 +227,14 @@ String teamGroupResultText(TeamGroupResult r, String group, {String user = ''}) 
 };
 
 class TeamScreen extends ConsumerStatefulWidget {
-  const TeamScreen({super.key, required this.hostId, required this.team, this.initialTab = TeamTab.pendientes});
+  const TeamScreen({super.key, required this.hostId, required this.team, this.initialTab = TeamTab.pendientes, this.bootstrap});
   final String hostId;
   final String team;
   final TeamTab initialTab;
+
+  /// Right after joining by link: whether the invite creates the team. Null
+  /// when not known (the daemon does not report it later).
+  final bool? bootstrap;
 
   @override
   ConsumerState<TeamScreen> createState() => _TeamScreenState();
@@ -245,6 +249,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
   /// Pending devices of admin members: sign rosters once admitted (default on).
   final Map<String, bool> _deviceAdmin = {};
   bool _showClosed = false;
+
+  /// The host left the team while this screen was open.
+  bool _unlinked = false;
 
   TeamRef get _k => (host: widget.hostId, team: widget.team);
   TeamRepository get _repo => ref.read(teamRepositoryProvider);
@@ -386,9 +393,86 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     );
   }
 
-  Widget _genesisView(TeamStatus st) => ListView(
+  Future<void> _unlink({bool force = false, String why = ''}) async {
+    final host = ref.read(hostNamesProvider)[widget.hostId] ?? widget.hostId;
+    final ok = force
+        ? await _confirmDialog(
+            title: '¿Desvincular de todos modos?',
+            body: '$host es el único host de un admin en ${widget.team}: nadie podrá invitar ni administrar el equipo.\n\nRespuesta de agentd: $why',
+            action: 'Desvincular de todos modos',
+            danger: true,
+          )
+        : await _confirmDialog(
+            title: '¿Desvincular $host de ${widget.team}?',
+            body:
+                'El host sale del equipo y sus sesiones dejan los canales. Los mensajes pendientes de envío se descartan y las preguntas abiertas al equipo se cancelan. El historial del buzón se conserva. Para volver hará falta una invitación nueva.',
+            action: 'Desvincular',
+            danger: true,
+          );
+    if (!ok || !mounted) return;
+    setState(() => _busy.add('unlink'));
+    final TeamUnlinkResult r;
+    try {
+      r = await _repo.unlink(widget.hostId, widget.team, force: force);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy.remove('unlink'));
+      if (!force && e is TeamException && e.failure == TeamFailure.conflict) return _unlink(force: true, why: e.message);
+      showToast(context, teamErrorText(e));
+      ref.invalidate(teamStatusProvider(widget.hostId));
+      return;
+    }
+    if (!mounted) return;
+    ref.invalidate(teamStatusProvider(widget.hostId));
+    setState(() {
+      _busy.remove('unlink');
+      _unlinked = true;
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('team-unlink-result'),
+        title: Text('$host ya no está en ${widget.team}', style: AppFonts.inter(size: 18, weight: FontWeight.w600)),
+        content: SingleChildScrollView(
+          child: Text(
+            [
+              if (r.sessions.isNotEmpty) 'Sesiones que han salido: ${r.sessions.join(', ')}.',
+              'Mensajes descartados: ${r.droppedMessages}. Preguntas canceladas: ${r.cancelledAsks}.',
+              if (r.inRoster) 'El roster del equipo aún incluye este host: pide a un admin que lo quite.',
+            ].join('\n\n'),
+            style: AppText.body,
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
+      ),
+    );
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  /// Waiting for an admin, or (bootstrap invite) for this user to create the
+  /// team.
+  Widget _noRosterView(TeamStatus st) => ListView(
     padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
     children: [
+      if (widget.bootstrap != true) ...[
+        AppCard(
+          key: const ValueKey('team-waiting-admin'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Pendiente de aprobar', style: AppText.cardTitle),
+              const SizedBox(height: 6),
+              Text('Un admin del equipo tiene que aprobar a @${st.user}. Cuando lo haga, aquí aparecerán el tablero y los miembros.', style: AppText.body),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (widget.bootstrap != false) _genesisCard(st),
+    ],
+  );
+
+  Widget _genesisCard(TeamStatus st) =>
       AppCard(
         key: const ValueKey('team-genesis'),
         child: Column(
@@ -397,7 +481,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
             Text('El equipo aún no tiene roster', style: AppText.cardTitle),
             const SizedBox(height: 6),
             Text(
-              'Este host canjeó la invitación de arranque del hub. Para crear el equipo, firma desde este móvil el roster inicial: tú (@${st.user}) quedas como admin y la clave de este dispositivo firmará las aprobaciones y los cambios del roster.',
+              '${widget.bootstrap == true ? 'Este host canjeó' : 'Solo si este host canjeó'} la invitación de arranque del hub: para crear el equipo, firma desde este móvil el roster inicial: tú (@${st.user}) quedas como admin y la clave de este dispositivo firmará las aprobaciones y los cambios del roster.',
               style: AppText.body,
             ),
             const SizedBox(height: 12),
@@ -411,9 +495,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
               Text('Este dispositivo solo puede ver: crea el equipo desde un dispositivo con permiso para operar.', style: AppText.caption),
           ],
         ),
-      ),
-    ],
-  );
+      );
 
   Future<void> _register() async {
     final name = await showDialog<String>(
@@ -563,6 +645,26 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
   @override
   Widget build(BuildContext context) {
     final hostName = ref.watch(hostNamesProvider)[widget.hostId] ?? widget.hostId;
+    // The team left the host's list (unlinked here or from another device).
+    ref.listen(teamStatusProvider(widget.hostId), (before, now) {
+      bool has(AsyncValue<List<TeamStatus>>? v) => v?.value?.any((t) => t.team == widget.team) ?? false;
+      if (now.hasValue && has(before) != has(now)) setState(() => _unlinked = !has(now));
+    });
+    if (_unlinked) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RouteHeader(title: 'Equipo', subtitle: '${widget.team} · $hostName'),
+              KeyedSubtree(key: const ValueKey('team-unlinked'), child: _empty('$hostName ya no está en el equipo ${widget.team}. Para volver hace falta una invitación nueva.')),
+            ],
+          ),
+        ),
+      );
+    }
+    final st = _status;
+    final canUnlink = (ref.watch(hostConfigProvider(widget.hostId))?.canManageTeams ?? false) && (ref.watch(teamCanUnlinkProvider(widget.hostId)).value ?? false);
     final roster = ref.watch(teamRosterProvider(_k)).value;
     final teamName = roster == null || roster.name.isEmpty ? widget.team : '${roster.name} (${widget.team})';
     final waiting = ref.watch(teamAsksProvider(_k)).value?.waiting ?? 0;
@@ -573,10 +675,33 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            RouteHeader(title: 'Equipo', subtitle: '$teamName · $hostName'),
-            if (_status case final st? when st.needsGenesis)
-              Expanded(child: _genesisView(st))
+            RouteHeader(
+              title: 'Equipo',
+              subtitle: '$teamName · $hostName',
+              trailing: [
+                if (canUnlink && st != null)
+                  RoundIconButton(
+                    key: const ValueKey('team-unlink'),
+                    icon: Icons.link_off,
+                    label: 'Desvincular este host del equipo',
+                    fg: AppColors.danger,
+                    onPressed: _busy.contains('unlink') ? null : _unlink,
+                  ),
+              ],
+            ),
+            if (st != null && st.hubLabel.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text('Hub ${st.hubLabel}', key: const ValueKey('team-hub'), style: AppText.caption, overflow: TextOverflow.ellipsis),
+              ),
+            if (st != null && st.needsGenesis)
+              Expanded(child: _noRosterView(st))
             else ...[
+              if (st?.state == TeamLinkState.pending)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Text('Pendiente: un admin del equipo tiene que aprobar a @${st!.user}.', key: const ValueKey('team-pending-note'), style: AppFonts.inter(size: 13, color: AppColors.waiting)),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                 // Five tabs do not fit a narrow phone: below the minimum

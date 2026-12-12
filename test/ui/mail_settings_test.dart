@@ -171,7 +171,7 @@ void main() {
         tester,
         const Scaffold(body: SettingsScreen()),
         fakes: f,
-        height: 1300,
+        height: 1600,
         extraOverrides: [
           dictationServiceProvider.overrideWithValue(_FakeSpeech()),
           dictationLocaleStoreProvider.overrideWithValue(store),

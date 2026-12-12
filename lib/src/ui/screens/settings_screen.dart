@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/dictation/dictation_providers.dart';
 import 'app_lock_settings_screen.dart';
 import 'devices_screen.dart';
+import 'team_link_screen.dart';
 import 'team_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -72,10 +73,10 @@ class SettingsScreen extends ConsumerWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
 
-    Widget link(String title, String value, VoidCallback onTap, {bool divider = true}) => Semantics(
+    Widget link(String title, String value, VoidCallback onTap, {bool divider = true, String? detail}) => Semantics(
       container: true,
       button: true,
-      label: '$title, $value',
+      label: [title, ?detail, value].join(', '),
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -89,7 +90,20 @@ class SettingsScreen extends ConsumerWidget {
               : null,
           child: Row(
             children: [
-              Expanded(child: Text(title, style: AppFonts.inter(size: 14.5))),
+              Expanded(
+                child: detail == null
+                    ? Text(title, style: AppFonts.inter(size: 14.5))
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: AppFonts.inter(size: 14.5)),
+                            Text(detail, overflow: TextOverflow.ellipsis, style: AppText.caption),
+                          ],
+                        ),
+                      ),
+              ),
               Flexible(child: Text(value, overflow: TextOverflow.ellipsis, style: AppFonts.inter(size: 12.5, color: AppColors.muted))),
               const SizedBox(width: 10),
               Icon(Icons.chevron_right, size: 16, color: AppColors.muted),
@@ -99,13 +113,15 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
 
-    // Team channels: one row per team of each agentd host (none: no section).
+    // Team channels: one row per team of each agentd host, then the way to
+    // join one (no section when there is neither).
     List<Widget> teamSection() {
       final rows = [
         for (final h in agentdHosts)
           for (final (t, waiting) in ref.watch(teamWaitingProvider(h.config.id)).value ?? const <(TeamStatus, int)>[]) (h, t, waiting),
       ];
-      if (rows.isEmpty) return const [];
+      final canJoin = agentdHosts.any((h) => h.config.canManageTeams);
+      if (rows.isEmpty && !canJoin) return const [];
       return [
         const SizedBox(height: 18),
         const SectionLabel('Equipo'),
@@ -118,8 +134,14 @@ class SettingsScreen extends ConsumerWidget {
                 '${t.team} · ${h.config.name}',
                 waiting > 0 ? '$waiting pendientes' : teamLinkLabel(t.state),
                 () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TeamScreen(hostId: h.config.id, team: t.team))),
-                divider: i < rows.length - 1,
+                divider: canJoin || i < rows.length - 1,
+                detail: t.hubLabel.isEmpty ? null : 'Hub ${t.hubLabel}',
               ),
+            ),
+          if (canJoin)
+            KeyedSubtree(
+              key: const ValueKey('team-link-open'),
+              child: link('Unirse a un equipo', 'enlace o QR', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TeamLinkScreen())), divider: false),
             ),
         ]),
         const SizedBox(height: 8),

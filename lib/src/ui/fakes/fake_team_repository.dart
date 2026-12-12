@@ -6,6 +6,8 @@
 import 'dart:async';
 
 import '../../core/contracts.dart';
+import '../../relay/team_invite.dart';
+import '../../relay/wire.dart' show InviteFormatError;
 import 'fake_repositories.dart' show FakeCall;
 
 class FakeTeamRepository implements TeamRepository {
@@ -193,11 +195,72 @@ class FakeTeamRepository implements TeamRepository {
   Future<List<TeamStatus>> status(String hostId) async {
     await Future<void>.value(); // async, without a timer (tests end with none pending)
     if (error != null) throw error!;
-    if (!linked) return const [];
-    if (needsGenesis) return const [TeamStatus(team: team, user: me, state: TeamLinkState.pending, hostKey: 'HOSTKEY', hostLabel: 'portatil')];
-    return [
-      TeamStatus(team: team, user: me, role: admin ? TeamRole.admin : TeamRole.member, state: TeamLinkState.online, rosterVersion: _roster.version, members: _roster.members.length, since: _now.subtract(const Duration(hours: 2))),
+    final more = [
+      for (final t in extra[hostId] ?? const <TeamStatus>[])
+        if (!_gone.contains((hostId, t.team))) t,
     ];
+    if (!linked || _gone.contains((hostId, team))) return more;
+    if (needsGenesis) return [const TeamStatus(team: team, user: me, state: TeamLinkState.pending, hostKey: 'HOSTKEY', hostLabel: 'portatil'), ...more];
+    return [
+      TeamStatus(relayUrl: 'https://relay.example', hubRoute: 'abcdefghijklmnopqrstuvwx27', team: team, user: me, role: admin ? TeamRole.admin : TeamRole.member, state: TeamLinkState.online, rosterVersion: _roster.version, members: _roster.members.length, since: _now.subtract(const Duration(hours: 2))),
+      ...more,
+    ];
+  }
+
+  /// More teams of a host (by host id), listed after the sample one.
+  final Map<String, List<TeamStatus>> extra = {};
+  final Set<(String, String)> _gone = {};
+
+  /// The daemons offer `team_unlink`.
+  bool unlinkSupported = true;
+
+  /// [joinLink] fails with it.
+  Object? joinError;
+
+  /// The host is the only one of an admin: [unlink] needs force.
+  bool onlyAdminHost = false;
+
+  /// The host left [team] from somewhere else (tests).
+  void emitUnlinked(String hostId, String team) {
+    _gone.add((hostId, team));
+    _events.add(TeamEvent(hostId: hostId, kind: 'status', team: team, state: 'unlinked'));
+  }
+
+  @override
+  TeamInvite parseInvite(String text) {
+    try {
+      return parseTeamInvite(text);
+    } on InviteFormatError catch (e) {
+      throw TeamException(TeamFailure.invalid, e.message);
+    }
+  }
+
+  @override
+  Future<String> joinLink(String hostId, TeamInvite invite, {String user = '', String display = ''}) async {
+    calls.add(FakeCall('joinLink', hostId, arg: '${invite.team}:$user:$display'));
+    await Future<void>.value();
+    if (joinError != null) throw joinError!;
+    final u = user.isEmpty ? me : user;
+    _gone.remove((hostId, invite.team));
+    extra[hostId] = [
+      ...?extra[hostId],
+      TeamStatus(team: invite.team, user: u, state: TeamLinkState.pending, relayUrl: invite.relayUrl, hubRoute: invite.hubRoute),
+    ];
+    _events.add(TeamEvent(hostId: hostId, kind: 'status', team: invite.team, state: 'pending'));
+    return u;
+  }
+
+  @override
+  Future<bool> canUnlink(String hostId) async => unlinkSupported;
+
+  @override
+  Future<TeamUnlinkResult> unlink(String hostId, String team, {bool force = false}) async {
+    calls.add(FakeCall('unlink', hostId, arg: '$team:$force'));
+    await Future<void>.value();
+    if (error != null) throw error!;
+    if (onlyAdminHost && !force) throw TeamException(TeamFailure.conflict, 'team_unlink: this host is the only admin host of team $team');
+    emitUnlinked(hostId, team);
+    return TeamUnlinkResult(team: team, sessions: const ['claude@webapp'], droppedMessages: 2, cancelledAsks: 1, inRoster: true);
   }
 
   @override

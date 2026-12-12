@@ -125,6 +125,67 @@ void main() {
     expect(await repo.status('h'), isEmpty);
   });
 
+  group('teams of a host', () {
+    final key = hostKey(5);
+    final link = 'agentd://team?v=1&u=https%3A%2F%2Frelay.example&r=abcdefghijklmnopqrstuvwx27&k=$key&i=0123456789abcdef&c=$key&t=lab&g=${'a' * 64}';
+
+    Matcher failure(TeamFailure f) => throwsA(isA<TeamException>().having((e) => e.failure, 'failure', f));
+
+    test('two teams on two hubs; an older daemon has no relay_url', () async {
+      d.answer('team_status', {
+        'teams': [
+          {'team': 'acme', 'user': 'jose', 'state': 'online', 'roster_version': 1, 'hub_route': 'abcdefghijklmnopqrstuvwx27', 'relay_url': 'https://relay.one:8443/x'},
+          {'team': 'lab', 'user': 'jose', 'state': 'online', 'roster_version': 1, 'hub_route': 'zyxwvutsrqponmlkjihgfedc27'},
+        ],
+      });
+      expect([for (final t in await repo.status('h')) t.hubLabel], ['relay.one:8443 · abcdef…', 'zyxwvu…']);
+    });
+
+    test('joinLink sends the link and only what was filled in', () async {
+      d.answer('team_join_link', {'team': 'lab', 'user': 'jose', 'state': 'pending'});
+      final invite = repo.parseInvite('Link: $link\n');
+      expect(await repo.joinLink('h', invite), 'jose');
+      expect(d.lastArgs('team_join_link'), {'link': link});
+      await repo.joinLink('h', invite, user: 'pepe', display: 'Pepe');
+      expect(d.lastArgs('team_join_link'), {'link': link, 'user': 'pepe', 'display': 'Pepe'});
+    });
+
+    test('joinLink errors are typed and never carry the link', () async {
+      final invite = repo.parseInvite(link);
+      for (final (code, f) in [
+        ('invalid', TeamFailure.invalid),
+        ('exists', TeamFailure.conflict),
+        ('forbidden', TeamFailure.forbidden),
+        ('not_ready', TeamFailure.unavailable),
+      ]) {
+        d.on('team_join_link', (c) => c.fail('bad $link', code: code));
+        await expectLater(
+          repo.joinLink('h', invite),
+          throwsA(isA<TeamException>().having((e) => e.failure, code, f).having((e) => '$e', 'text', isNot(contains(key)))),
+        );
+      }
+    });
+
+    test('unlink: always names the team; conflict, then force', () async {
+      d.on('team_unlink', (c) {
+        if (c.args['force'] != true) return c.fail('only admin host', code: 'conflict');
+        c.ok({'team': 'acme', 'sessions': ['claude@api'], 'dropped_messages': 2, 'cancelled_asks': 1, 'in_roster': true});
+      });
+      await expectLater(repo.unlink('h', 'acme'), failure(TeamFailure.conflict));
+      expect(d.lastArgs('team_unlink'), {'team': 'acme'});
+      final r = await repo.unlink('h', 'acme', force: true);
+      expect(d.lastArgs('team_unlink'), {'team': 'acme', 'force': true});
+      expect((r.team, r.sessions.single, r.droppedMessages, r.cancelledAsks, r.inRoster), ('acme', 'claude@api', 2, 1, true));
+    });
+
+    test('canUnlink follows info.features', () async {
+      d.answer('info', {'features': ['chat']});
+      expect(await repo.canUnlink('h'), isFalse);
+      d.answer('info', {'features': ['chat', 'team_unlink']});
+      expect(await repo.canUnlink('h'), isTrue);
+    });
+  });
+
   test('roster: checked, mapped, this device marked', () async {
     final r = await repo.roster('h', 'acme');
     expect((r.team, r.version, r.name, r.askOutbound), ('acme', 1, 'Acme', 'direct'));

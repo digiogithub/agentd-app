@@ -46,7 +46,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- agentd-relay invite links (agentd relay invite): handled by
+            <!-- agentd-relay invites (agentd relay invite) and team invites: handled by
                  app_links, so Flutter's own route deep linking is off. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <intent-filter>
@@ -54,6 +54,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="agentd" android:host="relay" />
+                <data android:scheme="agentd" android:host="team" />
             </intent-filter>
         </activity>
         <!-- Push notifications from the hosts' daemons (FCM, agentd [push]):

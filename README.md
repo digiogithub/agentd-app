@@ -278,6 +278,14 @@ push (`team_ask`, `team_confirm`, `team_group_request`, `team_lease`) opens the 
   admin member's device later, and the team's last admin device cannot be removed.
 - **Salida**: messages of sessions with outbound review, sent or dropped by you.
 
+A host can be in several teams, on different hubs. Ajustes > Equipo > **Unirse a un equipo** redeems
+an invite (`agentd://team?...`, pasted, scanned or opened from another app) on the host you pick: it
+shows the team and its hub first, and then an admin of the team has to approve it (with the hub's
+bootstrap invite you create the team instead). The invite works once and is never stored. Each team
+shows its hub (relay and start of the route). The link-off button of the team screen takes the host
+out of the team (agentd with `team_unlink`): its sessions leave the channels, unsent messages are
+dropped and open questions cancelled; coming back needs a new invite.
+
 In a session, Más acciones > **Equipo** joins the agent to the team: at most one of your groups
 (which offers that group's channels besides the team-wide ones), channels, permissions (post,
 direct messages, asks, resources, board; read is always on), what reaches it (mentions, digest,

@@ -11,6 +11,8 @@ import 'dart:typed_data';
 
 import '../agentd/agentd.dart';
 import '../core/contracts.dart';
+import '../relay/team_invite.dart';
+import '../relay/wire.dart' show InviteFormatError;
 import '../team/team.dart' as tm;
 import 'agentd_clients.dart';
 
@@ -59,6 +61,31 @@ class AgentdTeamRepository implements TeamRepository {
       rethrow;
     }
   }
+
+  @override
+  TeamInvite parseInvite(String text) {
+    try {
+      return parseTeamInvite(text);
+    } on InviteFormatError catch (e) {
+      throw TeamException(TeamFailure.invalid, e.message);
+    }
+  }
+
+  @override
+  Future<String> joinLink(String hostId, TeamInvite invite, {String user = '', String display = ''}) async {
+    try {
+      return await _run(hostId, (c) => c.teamJoinLink(invite.link, user: user.isEmpty ? null : user, display: display.isEmpty ? null : display));
+    } on TeamException catch (e) {
+      // The daemon's text may quote the link, which holds the one-time code.
+      throw TeamException(e.failure);
+    }
+  }
+
+  @override
+  Future<bool> canUnlink(String hostId) => _run(hostId, (c) async => (await c.info()).has(teamUnlinkFeature));
+
+  @override
+  Future<TeamUnlinkResult> unlink(String hostId, String team, {bool force = false}) => _run(hostId, (c) => c.teamUnlink(team, force: force));
 
   @override
   Stream<TeamEvent> events(String hostId) async* {
