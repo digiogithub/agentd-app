@@ -88,6 +88,11 @@ full question and options. The question text never goes through Google unless th
 - Play builds use versionCode 5000 + build number (`flutter build appbundle --build-number`), above
   the split APKs (1000/2000/4000 + build number), so Play can update a sideloaded install signed
   with the same key.
+- The Car App Library checks templates on the phone and throws, which closes the app in the car.
+  A `ConversationItem` takes one custom action and it needs an icon: "Abrir" without one crashed
+  1.26.0 whenever an agent was waiting ("Non-standard actions without an icon are disallowed",
+  2026-12-15). Read crashes with `adb shell dumpsys dropbox --print data_app_crash` and map the
+  frames with `build/app/outputs/mapping/release/mapping.txt` of the same build.
 - No automated test of the Kotlin side; check it by hand with the Desktop Head Unit (DHU).
 
 ## Manual test (Desktop Head Unit)

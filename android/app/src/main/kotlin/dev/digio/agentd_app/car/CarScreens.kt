@@ -9,6 +9,7 @@ import androidx.car.app.messaging.model.ConversationCallback
 import androidx.car.app.messaging.model.ConversationItem
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.CarText
 import androidx.car.app.model.Header
 import androidx.car.app.model.Item
@@ -19,6 +20,8 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.SectionedItemList
 import androidx.car.app.model.Template
 import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
+import dev.digio.agentd_app.R
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 
@@ -89,6 +92,18 @@ abstract class LiveCarScreen(ctx: CarContext, protected val speaker: CarSpeaker)
     protected fun action(title: String, onClick: () -> Unit): Action =
         Action.Builder().setTitle(title).setOnClickListener { onClick() }.build()
 
+    /**
+     * An action with an icon: a conversation's custom actions need one (the
+     * Car App Library throws "Non-standard actions without an icon are
+     * disallowed", which closes the app on the car screen).
+     */
+    private fun iconAction(title: String, icon: Int, onClick: () -> Unit): Action =
+        Action.Builder()
+            .setTitle(title)
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
+            .setOnClickListener { onClick() }
+            .build()
+
     private val me = Person.Builder().setKey("me").setName("Tú").build()
 
     /**
@@ -126,7 +141,7 @@ abstract class LiveCarScreen(ctx: CarContext, protected val speaker: CarSpeaker)
                 override fun onMarkAsRead() {}
                 override fun onTextReply(replyText: String) = reply(agent, replyText)
             })
-        if (open != null) b.addAction(action("Abrir") { open() })
+        if (open != null) b.addAction(iconAction("Abrir", R.drawable.ic_car_open) { open() })
         return b.build()
     }
 

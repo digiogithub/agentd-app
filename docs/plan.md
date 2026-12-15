@@ -526,6 +526,8 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
   `resolved` push. Older daemons: notification pushes, which Android Auto does not show.
 - In a real car the Panel needs a Play install (internal testing): Android Auto rejects sideloaded
   templated apps; "Unknown sources" covers only the notifications (2026-12-14, `docs/android-auto.md`).
+- A conversation's "Abrir" action carries an icon: the Car App Library requires one and threw (app
+  closed in the car) whenever an agent was waiting (fixed in 1.26.1, 2026-12-15).
 - Not done: Assistant "send a message" by app name (needs App Actions / Play), CarPlay.
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.
 
