@@ -164,7 +164,7 @@ tasks and the other agents; per agent, "Escuchar conclusión" (read aloud), "Úl
 dictated instruction. Questions and permission menus also arrive as messaging notifications that
 Google Assistant reads and answers by voice ("dos", "sí", or the option's words; free words answer
 the question or go to the agent as an instruction). Works with the app closed (it has its own
-connection). Sideloaded builds need Android Auto's developer setting "Unknown sources". Details and
+connection). The car Panel needs the Play build (internal testing): a sideloaded APK gets only the notifications in a real car, even with Android Auto's "Unknown sources". Details and
 a Desktop Head Unit test: `docs/android-auto.md`.
 
 ## Relay hosts

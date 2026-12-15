@@ -524,6 +524,8 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
   `push_register` (1.13.2; before, a call without `mode` and a second one), again without `mode`
   only when a daemon older than 0.11 rejects the field, draws the push itself with Reply / Mark as read, and cancels it on a
   `resolved` push. Older daemons: notification pushes, which Android Auto does not show.
+- In a real car the Panel needs a Play install (internal testing): Android Auto rejects sideloaded
+  templated apps; "Unknown sources" covers only the notifications (2026-12-14, `docs/android-auto.md`).
 - Not done: Assistant "send a message" by app name (needs App Actions / Play), CarPlay.
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.
 

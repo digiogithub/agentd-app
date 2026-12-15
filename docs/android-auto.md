@@ -79,7 +79,15 @@ full question and options. The question text never goes through Google unless th
 - "Hey Google, send a message to <agent> with agentd" needs App Actions (Play Store) and is not
   supported; dictate from the agent's conversation or a notification reply instead.
 - Releases accept only Android Auto hosts of `hosts_allowlist_sample`; debug builds accept any host.
-- A sideloaded build needs Android Auto's developer settings > "Unknown sources".
+- In a real car Android Auto accepts Car App Library (templated) apps only from a trusted source
+  (Google Play, internal or closed testing: templated messaging is beta and not allowed in open
+  testing or production). Android Auto's developer setting "Unknown sources" covers messaging
+  notifications but not templated apps: a sideloaded APK (GitHub release) shows only as a
+  notification message list in the car, without the Panel (field test 2026-12-14, Pixel 10,
+  Android Auto 18.3). The Desktop Head Unit accepts sideloaded builds, so it does not catch this.
+- Play builds use versionCode 5000 + build number (`flutter build appbundle --build-number`), above
+  the split APKs (1000/2000/4000 + build number), so Play can update a sideloaded install signed
+  with the same key.
 - No automated test of the Kotlin side; check it by hand with the Desktop Head Unit (DHU).
 
 ## Manual test (Desktop Head Unit)
