@@ -395,6 +395,7 @@ class AppSettings {
     this.chatFontSize = kDefaultChatFontSize,
     this.chatFont = ChatFont.sans,
     this.chatLineHeight = ChatLineHeight.normal,
+    this.chatHideTools = false,
     this.keepConnected = true,
     this.pushEnabled = true,
     this.batterySaver = BatterySaver.low,
@@ -420,6 +421,10 @@ class AppSettings {
 
   /// Line spacing of the chat view's prose.
   final ChatLineHeight chatLineHeight;
+
+  /// Chats start with tool calls, reasoning and status notes hidden (each
+  /// chat can show them from its "Más acciones" menu, in memory only).
+  final bool chatHideTools;
 
   /// Android: while a host is online keep a "connected" notification (a
   /// foreground service) so connections and agent notifications survive in
@@ -457,6 +462,7 @@ class AppSettings {
     double? chatFontSize,
     ChatFont? chatFont,
     ChatLineHeight? chatLineHeight,
+    bool? chatHideTools,
     bool? keepConnected,
     bool? pushEnabled,
     BatterySaver? batterySaver,
@@ -475,6 +481,7 @@ class AppSettings {
     chatFontSize: chatFontSize ?? this.chatFontSize,
     chatFont: chatFont ?? this.chatFont,
     chatLineHeight: chatLineHeight ?? this.chatLineHeight,
+    chatHideTools: chatHideTools ?? this.chatHideTools,
     keepConnected: keepConnected ?? this.keepConnected,
     pushEnabled: pushEnabled ?? this.pushEnabled,
     batterySaver: batterySaver ?? this.batterySaver,
@@ -535,6 +542,7 @@ extension AppSettingsJson on AppSettings {
     'chatFontSize': chatFontSize,
     'chatFont': chatFont.name,
     'chatLineHeight': chatLineHeight.name,
+    'chatHideTools': chatHideTools,
     'keepConnected': keepConnected,
     'pushEnabled': pushEnabled,
     'batterySaver': batterySaver.name,
@@ -572,6 +580,7 @@ AppSettings appSettingsFromJson(Object? json, {AppSettings fallback = const AppS
     chatFontSize: chatFontSize,
     chatFont: chatFont,
     chatLineHeight: lineHeight,
+    chatHideTools: b('chatHideTools', fallback.chatHideTools),
     keepConnected: b('keepConnected', fallback.keepConnected),
     pushEnabled: b('pushEnabled', fallback.pushEnabled),
     batterySaver: BatterySaver.values.where((l) => l.name == json['batterySaver']).firstOrNull ?? fallback.batterySaver,

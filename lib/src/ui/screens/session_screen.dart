@@ -43,6 +43,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// carries it.
   TeamJoinResult? _teamChange;
 
+  /// This chat's "Mostrar herramientas" choice (memory only); null follows
+  /// the "Ocultar herramientas" setting.
+  bool? _showTools;
+
   Future<void> _openTeam(AgentSession s, List<String> teams) async {
     final current = _teamChange != null ? _teamChange!.join : s.team;
     final r = await showTeamJoinSheet(context, session: s, teams: teams, current: current);
@@ -108,6 +112,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final cfg = ref.watch(hostConfigProvider(s.hostId));
     final canOperate = cfg?.canOperate ?? true;
     final canLaunch = cfg?.canLaunch ?? true;
+    final showTools = _showTools ?? !ref.watch(settingsProvider.select((x) => x.chatHideTools));
     final observe = _observe || !canOperate;
     // Team channels: agentd sessions on hosts linked to a team.
     final teams = _hasChat && canOperate ? [for (final t in ref.watch(teamStatusProvider(s.hostId)).value ?? const <TeamStatus>[]) t.team] : const <String>[];
@@ -167,6 +172,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                               : null,
                           onTeam: teams.isEmpty ? null : () => _openTeam(s, teams),
                           onTerminate: canLaunch ? () => _terminate(s) : null,
+                          toolsShown: _hasChat ? showTools : null,
+                          onToggleTools: _hasChat ? () => setState(() => _showTools = !showTools) : null,
                         ),
                     ],
                   ),
@@ -196,6 +203,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                           view: _view,
                           error: _viewError,
                           composerFocus: _composerFocus,
+                          hideTools: !showTools,
                           onOpenMailbox: () =>
                               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MailboxScreen(hostId: s.hostId, pushed: true))),
                         )
@@ -256,8 +264,13 @@ class _ModeToggle extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({this.onInterrupt, this.onMailbox, this.onTeam, this.onTerminate});
+  const _MoreMenu({this.onInterrupt, this.onMailbox, this.onTeam, this.onTerminate, this.toolsShown, this.onToggleTools});
   final VoidCallback? onInterrupt;
+
+  /// The chat shows tool calls, reasoning and status notes ("Mostrar
+  /// herramientas", checked); null when the menu has no chat.
+  final bool? toolsShown;
+  final VoidCallback? onToggleTools;
   final VoidCallback? onMailbox;
   final VoidCallback? onTeam;
   final VoidCallback? onTerminate;
@@ -300,6 +313,18 @@ class _MoreMenu extends StatelessWidget {
                 onTap: () {
                   Navigator.pop(ctx);
                   onTeam!();
+                },
+              ),
+            if (toolsShown != null && onToggleTools != null)
+              CheckboxListTile(
+                key: const ValueKey('session-show-tools'),
+                secondary: Icon(Icons.build_outlined, color: AppColors.secondary),
+                title: Text('Mostrar herramientas', style: AppFonts.inter(size: 15)),
+                subtitle: Text('Solo en este chat', style: AppText.caption),
+                value: toolsShown,
+                onChanged: (_) {
+                  Navigator.pop(ctx);
+                  onToggleTools!();
                 },
               ),
             ListTile(

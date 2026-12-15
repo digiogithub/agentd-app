@@ -301,6 +301,16 @@ class SettingsScreen extends ConsumerWidget {
                 const SectionLabel('Vista chat'),
                 const SizedBox(height: 8),
                 group([const ChatFontControls()], padding: const EdgeInsets.all(14)),
+                const SizedBox(height: 10),
+                group([
+                  SwitchRow(
+                    key: const ValueKey('chat-hide-tools-switch'),
+                    title: 'Ocultar herramientas',
+                    subtitle: 'Los chats muestran solo tus mensajes, el texto del agente y los bloques de código; cada chat puede mostrarlas desde su menú «Más acciones»',
+                    value: s.chatHideTools,
+                    onChanged: (v) => n.update((x) => x.copyWith(chatHideTools: v)),
+                  ),
+                ]),
                 const SizedBox(height: 18),
                 const SectionLabel('Apariencia'),
                 const SizedBox(height: 8),

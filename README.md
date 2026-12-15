@@ -75,6 +75,11 @@ bottom sends the text as a prompt to each picked agent at once.
   show code as plain text.
   When prose was taken for code, the button next to copy shows the block as normal wrapped text
   (and back); copy still copies the original.
+- Ajustes > Vista chat > **Ocultar herramientas** (off by default) makes chats show only your
+  prompts and the agent's text with its code blocks: tool calls, reasoning and status notes are
+  hidden. Each chat can show them again from Más acciones > **Mostrar herramientas** (that chat
+  only, not saved). While the agent works with its last steps hidden, one row with a spinner names
+  the tool it is running. Same behaviour as agentd-desktop.
 
 ## Terminal
 

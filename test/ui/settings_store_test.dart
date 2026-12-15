@@ -13,6 +13,11 @@ void main() {
     expect(back.muted.single.until, '1 h');
   });
 
+  test('hide tools round trips and defaults to shown', () {
+    expect(appSettingsFromJson(const AppSettings(chatHideTools: true, muted: []).toJson()).chatHideTools, isTrue);
+    expect(appSettingsFromJson(<String, Object?>{}).chatHideTools, isFalse);
+  });
+
   test('chat font settings round trip and are clamped', () {
     const s = AppSettings(chatFontSize: 18, chatFont: ChatFont.serif, muted: []);
     final back = appSettingsFromJson(s.toJson());

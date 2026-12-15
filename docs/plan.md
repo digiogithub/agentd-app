@@ -137,6 +137,16 @@ No daemon contract change: the app reads one more optional field.
   (backticks stay). Copy always copies the original block. The choice lives in memory in
   `_ChatTabState` (`CodeBlockModes`), keyed by the block's first two lines (`codeBlockKey`) so it
   survives view refreshes and streaming; it is not persisted. Client only, no wire change.
+- **Ocultar herramientas** (2026-12-15, version 1.27.0, same behaviour as agentd-desktop 848583b,
+  asked by José): setting `AppSettings.chatHideTools` (JSON `chatHideTools`, default false = all
+  shown), in Ajustes > Vista chat. The session's "Más acciones" has a checkable "Mostrar
+  herramientas" for agentd chats (also on view-only relay devices): `_SessionScreenState._showTools`,
+  memory only, null follows the setting. Hidden roles (`chatItemHidden`): tool, reasoning, system;
+  user prompts and agent prose (code blocks included) always show, for transcript and screen items
+  alike. While the session is working and the chat ends with hidden entries, one muted row with a
+  spinner shows the title of the last hidden tool call of that tail, or "Trabajando…"
+  (`hiddenWorkTitle`). Entries are keyed by transcript id or original index, and the open
+  tool/reasoning cards live in `_ChatTabState._openCards`, so toggling keeps them open. Client only.
 - **Wire**: `AgentdViewLine.code` (JSON `code: true`, view `markup: true`, agentd 0.8.2 or later;
   absent = false, so older daemons give no code blocks). A code line has no `md`.
 - **Parser** (`agentd/mapping.dart` `chatItemsFromLines`):

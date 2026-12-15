@@ -138,6 +138,9 @@ void main() {
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Esquema oscuro'), 300);
+    // Clear of the bottom navigation bar, which the list scrolls under.
+    await tester.ensureVisible(find.text('Esquema oscuro'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Esquema oscuro'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('scheme-DarkScheme.mocha')));

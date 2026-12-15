@@ -26,8 +26,20 @@ import '../widgets/dictation/dictation_button.dart';
 import '../widgets/option_button.dart';
 
 class ChatTab extends ConsumerStatefulWidget {
-  const ChatTab({super.key, required this.session, required this.view, this.error, required this.composerFocus, required this.onOpenMailbox});
+  const ChatTab({
+    super.key,
+    required this.session,
+    required this.view,
+    this.error,
+    required this.composerFocus,
+    required this.onOpenMailbox,
+    this.hideTools = false,
+  });
   final AgentSession session;
+
+  /// Shows only prompts and agent prose: tool calls, reasoning and status
+  /// notes are hidden ([chatItemHidden]).
+  final bool hideTools;
   final SessionView? view;
   final Object? error;
   final FocusNode composerFocus;
@@ -48,6 +60,9 @@ class _ChatTabState extends ConsumerState<ChatTab> {
   bool _follow = true;
   // Code blocks of this view shown as text (in memory only).
   final _codeAsText = <String>{};
+  // Keys of the open tool and reasoning cards: kept here so hiding and
+  // showing them ("Ocultar herramientas") does not fold them.
+  final _openCards = <String>{};
   // The composer has the focus: its buttons move to a bar below the input,
   // which then takes the whole width.
   bool _focused = false;
@@ -368,15 +383,35 @@ class _ChatTabState extends ConsumerState<ChatTab> {
     final queued = inbox.where((m) => m.to == widget.session.name && m.state == MailState.queued).length;
     if (_follow) _pinToEnd();
 
+    final hide = widget.hideTools;
     final children = <Widget>[];
+    ChatItem? prev;
     for (var i = 0; i < items.length; i++) {
-      if (i > 0) {
-        final tight = items[i].role == ChatRole.tool && items[i - 1].role != ChatRole.user;
+      final item = items[i];
+      if (hide && chatItemHidden(item)) continue;
+      if (prev != null) {
+        final tight = item.role == ChatRole.tool && prev.role != ChatRole.user;
         children.add(SizedBox(height: tight ? 8 : 14));
       }
-      // Transcript entries keep their folded state across refreshes.
-      final id = items[i].id;
-      children.add(ChatItemView(key: id == null ? null : ValueKey('chat-$id'), item: items[i], full: _fullItem));
+      prev = item;
+      // Entries keep their folded state across refreshes and when hidden
+      // ones come and go: transcript entries by id, screen ones by index.
+      final id = item.id;
+      final key = id == null ? 'chat-i$i' : 'chat-$id';
+      children.add(
+        ChatItemView(
+          key: ValueKey(key),
+          item: item,
+          full: _fullItem,
+          open: _openCards.contains(key),
+          onOpen: (o) => o ? _openCards.add(key) : _openCards.remove(key),
+        ),
+      );
+    }
+    final busy = hide && widget.session.status == AgentStatus.working ? hiddenWorkTitle(items) : null;
+    if (busy != null) {
+      if (children.isNotEmpty) children.add(const SizedBox(height: 14));
+      children.add(_HiddenWorkRow(busy));
     }
     if (pending != null) {
       if (children.isNotEmpty) children.add(const SizedBox(height: 14));
@@ -553,10 +588,51 @@ String errorReason(Object e) {
   return t.length > 100 ? '${t.substring(0, 99)}…' : t;
 }
 
+/// Hidden by "Ocultar herramientas": tool calls, reasoning and status notes.
+/// Prompts and agent prose (with its code blocks) always show.
+bool chatItemHidden(ChatItem item) => item.role == ChatRole.tool || item.role == ChatRole.reasoning || item.role == ChatRole.system;
+
+/// With tools hidden and the agent working: what the row at the end of the
+/// chat says when the chat ends with hidden entries (the title of the last
+/// hidden tool call, or "Trabajando…"); null when the last entry shows.
+String? hiddenWorkTitle(List<ChatItem> items) {
+  if (items.isEmpty || !chatItemHidden(items.last)) return null;
+  for (var i = items.length - 1; i >= 0 && chatItemHidden(items[i]); i--) {
+    final t = items[i].title?.trim();
+    if (items[i].role == ChatRole.tool && t != null && t.isNotEmpty) return t;
+  }
+  return 'Trabajando…';
+}
+
+/// The muted row that stands for hidden work in progress.
+class _HiddenWorkRow extends StatelessWidget {
+  const _HiddenWorkRow(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: 'En curso: $title',
+    excludeSemantics: true,
+    child: Row(
+      key: const ValueKey('chat-hidden-work'),
+      children: [
+        SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.muted)),
+        const SizedBox(width: 8),
+        Flexible(child: Text(title, style: AppFonts.mono(size: 12, color: AppColors.muted), overflow: TextOverflow.ellipsis)),
+      ],
+    ),
+  );
+}
+
 /// One transcript entry.
 class ChatItemView extends StatelessWidget {
-  const ChatItemView({super.key, required this.item, this.full});
+  const ChatItemView({super.key, required this.item, this.full, this.open = false, this.onOpen});
   final ChatItem item;
+
+  /// A tool or reasoning card starts open; [onOpen] hears it fold or open.
+  final bool open;
+  final ValueChanged<bool>? onOpen;
 
   /// Fetches the whole entry when a cut one ([ChatItem.truncated]) opens.
   final Future<ChatItem?> Function(String id)? full;
@@ -603,7 +679,7 @@ class ChatItemView extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: width * 0.92),
-            child: ToolItemView(item: item, full: full),
+            child: ToolItemView(item: item, full: full, initiallyOpen: open, onOpen: onOpen),
           ),
         );
       case ChatRole.system:
@@ -616,8 +692,10 @@ class ChatItemView extends StatelessWidget {
 
 /// Tool call: collapsible when it has output, a plain row otherwise.
 class ToolItemView extends StatefulWidget {
-  const ToolItemView({super.key, required this.item, this.full});
+  const ToolItemView({super.key, required this.item, this.full, this.initiallyOpen = false, this.onOpen});
   final ChatItem item;
+  final bool initiallyOpen;
+  final ValueChanged<bool>? onOpen;
   final Future<ChatItem?> Function(String id)? full;
 
   @override
@@ -625,7 +703,7 @@ class ToolItemView extends StatefulWidget {
 }
 
 class _ToolItemViewState extends State<ToolItemView> {
-  bool _open = false;
+  late bool _open = widget.initiallyOpen;
 
   /// The whole text of a cut entry, once fetched.
   String? _fullText;
@@ -637,8 +715,21 @@ class _ToolItemViewState extends State<ToolItemView> {
     if (old.item.text != widget.item.text) _fullText = null;
   }
 
+  @override
+  void initState() {
+    super.initState();
+    // Shown again open (after "Ocultar herramientas"): fetch a cut entry.
+    if (_open) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? unawaited(_fetchWhole()) : null);
+  }
+
   Future<void> _toggle() async {
     setState(() => _open = !_open);
+    widget.onOpen?.call(_open);
+    await _fetchWhole();
+  }
+
+  /// The whole text of an open cut entry.
+  Future<void> _fetchWhole() async {
     final item = widget.item;
     final id = item.id;
     if (!_open || !item.truncated || id == null || _fullText != null || _loading || widget.full == null) return;
