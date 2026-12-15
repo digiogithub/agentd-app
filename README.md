@@ -36,6 +36,8 @@ commit. It builds the split APKs signed with the upload key (`android/key.proper
 `docs/signing.md`), writes `dist/release-<version>/` (`agentd-app-<version>-<abi>.apk`, `SHA256SUMS`,
 notes from the commits since the previous tag) and publishes them as the latest GitHub Release.
 The agentd website links the latest GitHub Release automatically, so keep the asset names.
+It also writes the Google Play bundle `agentd-app-<version>-<5000+build>.aab` (versionCode above the
+APKs), not attached to GitHub: upload it to the Play internal testing track in Play Console.
 `scripts/release.sh --dry-run` builds and checks without publishing.
 
 ## One prompt to several agents
