@@ -212,6 +212,20 @@ final teamOutboxProvider = FutureProvider.autoDispose.family<List<TeamOutboxItem
   return ref.watch(teamRepositoryProvider).outbox(k.host, team: k.team);
 }, retry: (_, _) => null);
 
+/// The project directories [TeamRef.host] remembers for the team (null: a
+/// daemon without project memory, or a device that may not read it).
+final teamProjectsProvider = FutureProvider.autoDispose.family<List<TeamProject>?, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'roster', 'group'});
+  return ref.watch(teamRepositoryProvider).projects(k.host, team: k.team);
+}, retry: (_, _) => null);
+
+/// The agents joined to the team that this user may see (null: a daemon
+/// without the directory).
+final teamAgentsProvider = FutureProvider.autoDispose.family<List<TeamAgent>?, TeamRef>((ref, k) {
+  _reReadOnTeamEvents(ref, k, const {'board', 'roster', 'group'});
+  return ref.watch(teamRepositoryProvider).agents(k.host, k.team);
+}, retry: (_, _) => null);
+
 /// This app's device key (one per install).
 final teamDeviceKeyProvider = FutureProvider.autoDispose<DeviceKeyStatus>((ref) => ref.watch(teamRepositoryProvider).deviceKey(), retry: (_, _) => null);
 

@@ -6,7 +6,7 @@
 
 import '../core/contracts.dart';
 import 'client.dart';
-import 'mapping.dart' show toAgentTask;
+import 'mapping.dart' show mapStatus, toAgentTask;
 import 'models.dart';
 
 String _s(Object? v) => v is String ? v : '';
@@ -295,6 +295,30 @@ class AgentdTeamAsk {
     );
   }
 }
+
+TeamProject teamProjectFromJson(Json j) => TeamProject(
+  dir: _s(j['dir']),
+  team: _s(j['team']),
+  group: _s(j['group']),
+  channels: _sl(j['channels']),
+  caps: _sl(j['caps']),
+  remember: _b(j['remember']),
+  lastSession: _s(j['last_session']),
+  updatedAt: _t(j['updated_at']),
+);
+
+TeamAgent teamAgentFromJson(Json j) => TeamAgent(
+  user: _s(j['user']),
+  session: _s(j['session']),
+  display: _s(j['display']),
+  address: _s(j['address']),
+  channels: _sl(j['channels']),
+  caps: _sl(j['caps']),
+  group: _s(j['group']),
+  status: mapStatus(_s(j['status'])),
+  attention: _b(j['attention']),
+  self: _b(j['self']),
+);
 
 /// A session's team membership (`team_join` result, `SessionInfo.team`).
 class AgentdTeamJoin {
@@ -624,6 +648,34 @@ extension AgentdTeamOps on AgentdClient {
       AgentdTeamStatus.fromJson(await _team(paused ? 'team_pause' : 'team_resume', {'team': team}));
 
   Future<void> teamLeaseForce(String team, {required Json statement}) => call('team_lease_force', {'team': team, 'statement': statement});
+
+  /// `team_message_assign`: hands a team message to the running session
+  /// [name] (joining it to the team on [channels] when it is not).
+  Future<TeamMessageAssignment> teamMessageAssign(int id, {required String name, List<String>? channels}) async {
+    final r = await _team('team_message_assign', {'id': id, 'name': name, 'channels': ?channels});
+    final w = _s(r['warning']);
+    return TeamMessageAssignment(session: _s(r['session']).isEmpty ? name : _s(r['session']), joined: _b(r['joined']), channels: _sl(r['channels']), warning: w.isEmpty ? null : w);
+  }
+
+  /// `team_message_dismiss`: marks a team message read.
+  Future<void> teamMessageDismiss(int id) => call('team_message_dismiss', {'id': id});
+
+  /// `team_projects`: the remembered project directories.
+  Future<List<TeamProject>> teamProjects({String? team}) async {
+    final r = await _team('team_projects', {'team': ?team});
+    return [for (final p in _l(r['projects'])) teamProjectFromJson(_m(p))];
+  }
+
+  Future<void> teamProjectSet(String dir, {required bool remember}) => call('team_project_set', {'dir': dir, 'remember': remember});
+
+  Future<void> teamProjectForget(String dir) => call('team_project_forget', {'dir': dir});
+
+  /// `team_agents`: the agents joined to the team (the caller's default
+  /// team when [team] is null).
+  Future<List<TeamAgent>> teamAgents({String? team}) async {
+    final r = await _team('team_agents', {'team': ?team});
+    return [for (final a in _l(r['agents'])) teamAgentFromJson(_m(a))];
+  }
 
   /// `team_lease_respond` by the owner for its local holder session [name]:
   /// [answer] release | eta (with [etaMinutes]) | refuse.

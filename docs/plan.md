@@ -711,6 +711,34 @@ Design: agentd `docs/design/team-channels.md` §10-§13, §16. The UI talks only
 - Tests: `test/relay/team_invite_test.dart`, `test/ui/team_link_test.dart`,
   `test/data/team_repository_test.dart`.
 
+## Team messages, project memory and agents directory (1.28.0, 2026-12-16)
+
+agentd plan `docs/plans/agentd/team-agents-assign_plan.md` (epic AGED-EP-0010), section E; request
+relayed by claude@agentd (#4202), confirmed by José (#4206). Built against the pinned contract before
+agentd 0.22.0 was out.
+
+- Wire: board `team_messages[{id, team, from, from_user, from_session, subject?, body, created_at}]`
+  → `HostBoard.teamMessages` (`TeamMessage`); `team_message_assign {id, name, channels?}` →
+  `TeamMessageAssignment`; `team_message_dismiss {id}`; `team_projects {team?}`,
+  `team_project_set {dir, remember}`, `team_project_forget {dir}`; `team_agents {team?}`.
+- `BoardRepository.assignTeamMessage` / `dismissTeamMessage` (errors as `TeamException`, the board is
+  read again); `TeamRepository.projects` / `agents` answer null when the daemon does not know the op
+  or refuses the device (the sections hide), instead of reading `info.features`.
+- Panel: `TeamMessageWaiting` after the questions and before the terminal menus;
+  `screens/team_message_card.dart` (card + assign sheet). Candidates: running agentd sessions of the
+  host, those joined to the message's team first (`AgentSession.team`). A session not in the team gets
+  a channel picker: the roster channels the user may read (`members` empty, `*` or the user), checked by
+  default with the project memory of its cwd, else the first readable one. The app always sends the
+  channels it shows for a joining session.
+- Equipo > Miembros: "Agentes del equipo" and "Proyectos recordados" (Recordar switch, Olvidar with a
+  confirmation).
+- Rejoin question (story B): a normal mailbox question with options; the existing card answers it.
+- Push `team_direct` → Panel. Data-mode team pushes (no session) are now drawn natively, see
+  `docs/push.md`.
+- Tests: `test/agentd/team_assign_test.dart`, `test/data/team_messages_repository_test.dart`,
+  `test/ui/team_message_test.dart`, `test/ui/push_ui_test.dart`. Live check against agentd 0.22.0
+  still to do.
+
 ## Team groups (AGED-US-0075, design §18)
 
 - Core (`lib/src/team/`): roster `groups[]`, `channels[].group`, `members[].since`,

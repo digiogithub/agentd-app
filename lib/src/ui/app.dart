@@ -104,22 +104,34 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     }
   }
 
-  /// A tapped agent notification: open that session.
+  /// A tapped agent notification: open that session. A team push drawn by
+  /// the native receiver has no session: its key carries the push data.
   void _openSession(String key) {
+    final push = PushOpen.fromOpenKey(key);
+    if (push != null) {
+      unawaited(_openPush(push));
+      return;
+    }
     final s = ref.read(sessionsProvider).value?.where((x) => x.key == key).firstOrNull;
     final nav = _navigator.currentState;
     if (s == null || nav == null) return;
     nav.push(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
   }
 
-  /// A tapped push: a question opens the Panel (its card is there), a team
-  /// reason Equipo > Pendientes (a group join request Equipo > Grupos, a
+  /// A tapped push: a question or a team message (`team_direct`) opens the
+  /// Panel (its card is there), any other team reason Equipo > Pendientes (a group join request Equipo > Grupos, a
   /// lease escalation Equipo > Tablero), any other reason the session's chat. The host may still be connecting
   /// (cold start): wait a little for the session to show up.
   Future<void> _openPush(PushOpen p) async {
     // A team ask to review or to confirm: Equipo > Pendientes of that team;
     // a request to join a group this user approves: Equipo > Grupos.
     final team = p.team;
+    // A person of the team wrote to this user: its card is on the Panel.
+    if (p.reason == 'team_direct') {
+      _navigator.currentState?.popUntil((r) => r.isFirst);
+      _shell.currentState?.select(0);
+      return;
+    }
     if (p.isTeam && team != null) {
       final nav = _navigator.currentState;
       if (nav == null) return;

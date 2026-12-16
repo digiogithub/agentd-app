@@ -509,6 +509,7 @@ class FakeBoardRepository implements BoardRepository {
       unreadHuman: b.unreadHuman,
       notes: b.notes,
       backlog: b.backlog,
+      teamMessages: b.teamMessages,
       sessions: [
         for (final s in b.sessions)
           BoardSession(
@@ -526,6 +527,47 @@ class FakeBoardRepository implements BoardRepository {
     _changes.add(null);
   }
 
+  /// When set, assigning or dismissing a team message fails with it.
+  Object? teamMessageError;
+
+  /// Warning returned by the next [assignTeamMessage].
+  String? teamAssignWarning;
+
+  /// Takes message [messageId] off the board of [hostId] (it was read).
+  TeamMessage _takeTeamMessage(String hostId, int messageId) {
+    final b = _boards[hostId];
+    final m = b?.teamMessages.where((x) => x.id == messageId).firstOrNull;
+    if (b == null || m == null) throw const TeamException(TeamFailure.notFound, 'no such team message');
+    _boards[hostId] = HostBoard(
+      hostId: hostId,
+      sessions: b.sessions,
+      unreadHuman: b.unreadHuman,
+      available: b.available,
+      notes: b.notes,
+      backlog: b.backlog,
+      teamMessages: [for (final x in b.teamMessages) if (x.id != messageId) x],
+    );
+    _changes.add(null);
+    return m;
+  }
+
+  @override
+  Future<TeamMessageAssignment> assignTeamMessage(String hostId, int messageId, {required String session, List<String>? channels}) async {
+    calls.add(FakeCall('assignTeamMessage', '$messageId', arg: (session, channels)));
+    if (teamMessageError != null) throw teamMessageError!;
+    _takeTeamMessage(hostId, messageId);
+    final w = teamAssignWarning;
+    teamAssignWarning = null;
+    return TeamMessageAssignment(session: session, joined: channels != null, channels: channels ?? const [], warning: w);
+  }
+
+  @override
+  Future<void> dismissTeamMessage(String hostId, int messageId) async {
+    calls.add(FakeCall('dismissTeamMessage', '$messageId'));
+    if (teamMessageError != null) throw teamMessageError!;
+    _takeTeamMessage(hostId, messageId);
+  }
+
   /// When set, every backlog change fails with it.
   Object? noteError;
 
@@ -539,7 +581,7 @@ class FakeBoardRepository implements BoardRepository {
     final b = _boards[hostId]!;
     int rank(BacklogNote n) => n.state.index;
     final sorted = [...notes]..sort((a, c) => rank(a) != rank(c) ? rank(a) - rank(c) : (c.updatedAt ?? DateTime(0)).compareTo(a.updatedAt ?? DateTime(0)));
-    _boards[hostId] = HostBoard(hostId: hostId, sessions: sessions ?? b.sessions, unreadHuman: b.unreadHuman, available: b.available, notes: sorted, backlog: true);
+    _boards[hostId] = HostBoard(hostId: hostId, sessions: sessions ?? b.sessions, unreadHuman: b.unreadHuman, available: b.available, notes: sorted, backlog: true, teamMessages: b.teamMessages);
     _changes.add(null);
   }
 

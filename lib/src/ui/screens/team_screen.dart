@@ -273,6 +273,8 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     ref.invalidate(teamPendingProvider(_k));
     ref.invalidate(teamOutboxProvider(_k));
     ref.invalidate(teamGroupsProvider(_k));
+    ref.invalidate(teamProjectsProvider(_k));
+    ref.invalidate(teamAgentsProvider(_k));
   }
 
   /// Runs [f] with [key] busy; a failure becomes a toast, a success [ok].
@@ -1431,7 +1433,119 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
       SectionLabel('Miembros · ${r.members.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
       for (final m in r.members) ...[_memberCard(m, key?.kid, r, canEdit: admin && _canOperate), const SizedBox(height: 10)],
       Text('Roster v${r.version}${r.approvalsRequireHw ? ' · las validaciones exigen clave hardware' : ''}', style: AppText.caption),
+      ..._agentsSection(),
+      ..._projectsSection(),
     ];
+  }
+
+  /// "Agentes del equipo": every agent joined to the team this user may see
+  /// (op team_agents; hidden with an older daemon).
+  List<Widget> _agentsSection() {
+    final agents = ref.watch(teamAgentsProvider(_k)).value;
+    if (agents == null) return const [];
+    return [
+      const SizedBox(height: 18),
+      SectionLabel('Agentes del equipo · ${agents.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      if (agents.isEmpty) Text('Ningún agente unido al equipo.', style: AppText.caption),
+      for (final a in agents) ...[
+        AppCard(
+          key: ValueKey('team-agent-${a.user}-${a.session}'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(a.session, style: AppFonts.mono(size: 13.5, weight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 8),
+                  Text(statusLabel(a.status), style: AppFonts.inter(size: 12, color: StatusColors.of(a.status).fg)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [a.display.isEmpty ? '@${a.user}' : '${a.display} (@${a.user})', if (a.group.isNotEmpty) 'grupo ${a.group}', ...a.channels.map((c) => '#$c')].join(' · '),
+                style: AppText.caption,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  /// "Proyectos recordados": the project directories whose new agents are
+  /// asked to join this team (or join on their own with Recordar).
+  List<Widget> _projectsSection() {
+    final projects = ref.watch(teamProjectsProvider(_k)).value;
+    if (projects == null) return const [];
+    return [
+      const SizedBox(height: 18),
+      SectionLabel('Proyectos recordados · ${projects.length}', padding: const EdgeInsets.fromLTRB(2, 4, 2, 8)),
+      Text('Un agente nuevo en uno de estos directorios pregunta si se une al equipo; con «Recordar» se une sin preguntar.', style: AppText.caption),
+      const SizedBox(height: 8),
+      if (projects.isEmpty) Text('Ningún proyecto recordado todavía.', style: AppText.caption),
+      for (final p in projects) ...[_projectCard(p), const SizedBox(height: 8)],
+    ];
+  }
+
+  Widget _projectCard(TeamProject p) {
+    final busy = _busy.contains('project:${p.dir}');
+    return AppCard(
+      key: ValueKey('team-project-${p.dir}'),
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(p.dir, style: AppFonts.mono(size: 13, color: AppColors.text), maxLines: 2, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                Text(
+                  [if (p.group.isNotEmpty) 'grupo ${p.group}', ...p.channels.map((c) => '#$c'), if (p.lastSession.isNotEmpty) 'último: ${p.lastSession}'].join(' · '),
+                  style: AppText.caption,
+                ),
+              ],
+            ),
+          ),
+          if (_canOperate) ...[
+            SwitchRow(
+              key: ValueKey('team-project-remember-${p.dir}'),
+              title: 'Recordar',
+              subtitle: 'Los agentes nuevos se unen sin preguntar',
+              value: p.remember,
+              onChanged: (v) {
+                if (busy) return;
+                _act('project:${p.dir}', () => _repo.setProjectRemember(widget.hostId, p.dir, remember: v));
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: AppButton(
+                key: ValueKey('team-project-forget-${p.dir}'),
+                label: 'Olvidar',
+                style: AppButtonStyle.outline,
+                expand: true,
+                onPressed: busy ? null : () => _forgetProject(p),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _forgetProject(TeamProject p) async {
+    final ok = await _confirmDialog(
+      title: '¿Olvidar ${p.dir}?',
+      body: 'Los agentes nuevos en este directorio ya no preguntarán si se unen a ${widget.team}. Los que ya están unidos siguen igual.',
+      action: 'Olvidar',
+      danger: true,
+    );
+    if (!ok) return;
+    await _act('project:${p.dir}', () => _repo.forgetProject(widget.hostId, p.dir), ok: 'Proyecto olvidado');
   }
 
   /// Admin devices of admin members: the keys that can sign the next roster.

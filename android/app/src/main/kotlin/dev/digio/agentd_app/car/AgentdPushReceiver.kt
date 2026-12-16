@@ -35,6 +35,12 @@ class AgentdPushReceiver : BroadcastReceiver() {
         CarNotifications.ensureChannel(app)
         val main = Handler(Looper.getMainLooper())
         val hostRef = extras.getString("host_ref")!!
+        // Team pushes (team_ask, team_direct...) name a team and no session.
+        val team = extras.getString("team")
+        if (extras.getString("session").isNullOrEmpty() && !team.isNullOrEmpty()) {
+            teamPush(app, main, extras, hostRef, team)
+            return
+        }
         val session = extras.getString("session") ?: return
         val key = "$hostRef/agentd/$session"
         val reason = extras.getString("reason") ?: ""
@@ -79,5 +85,36 @@ class AgentdPushReceiver : BroadcastReceiver() {
             live.observeForever(observer)
             main.postDelayed(finish, 3000)
         }
+    }
+
+    /**
+     * A team push: drawn as a plain notification (no Reply: the answer is in
+     * the app) until a `resolved` push for the same item cancels it. Tapping
+     * it hands the push data to the app, which opens the Panel or Equipo.
+     */
+    private fun teamPush(app: Context, main: Handler, extras: android.os.Bundle, hostRef: String, team: String) {
+        val reason = extras.getString("reason") ?: ""
+        val item = listOf("ask", "message_id", "lease").firstNotNullOfOrNull { extras.getString(it)?.takeIf { v -> v.isNotEmpty() } }
+            ?: listOf(extras.getString("group") ?: "", extras.getString("user") ?: "").joinToString("/")
+        if (reason == "resolved") {
+            val tag = CarNotifications.teamTag(hostRef, team, extras.getString("resolves") ?: "", item)
+            main.post { CarNotifications.cancelTag(app, tag) }
+            return
+        }
+        val system = extras.keySet().any { it.startsWith("gcm.notification.") || it.startsWith("gcm.n.") }
+        if (system && !MainActivity.visible) return // the system draws it
+        fun field(k: String) = extras.getString(k) ?: extras.getString("gcm.notification.$k") ?: extras.getString("gcm.n.$k") ?: ""
+        val query = StringBuilder()
+        for (k in listOf("host_ref", "reason", "team", "ask", "message_id", "group", "user", "lease", "resource", "cause")) {
+            val v = extras.getString(k) ?: continue
+            if (v.isEmpty()) continue
+            if (query.isNotEmpty()) query.append('&')
+            query.append(k).append('=').append(android.net.Uri.encode(v))
+        }
+        val key = "agentd-push:?$query"
+        val tag = CarNotifications.teamTag(hostRef, team, reason, item)
+        val title = field("title").ifEmpty { "Equipo $team" }
+        val body = field("body")
+        main.post { CarNotifications.postTeam(app, tag, key, title, body) }
     }
 }

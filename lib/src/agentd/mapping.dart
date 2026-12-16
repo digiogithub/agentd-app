@@ -592,6 +592,20 @@ BacklogException toBacklogException(AgentdError e) => BacklogException(switch (e
 HostBoard toHostBoard(AgentdBoard b, {required String hostId}) => HostBoard(
   hostId: hostId,
   unreadHuman: b.unreadHuman,
+  teamMessages: [
+    for (final m in b.teamMessages)
+      TeamMessage(
+        hostId: hostId,
+        id: m.id,
+        team: m.team,
+        from: m.from,
+        fromUser: m.fromUser,
+        fromSession: m.fromSession,
+        subject: m.subject,
+        body: m.body,
+        createdAt: m.createdAt,
+      ),
+  ],
   sessions: [
     for (final s in b.sessions)
       BoardSession(

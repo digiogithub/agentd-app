@@ -114,6 +114,18 @@ void main() {
     expect(find.byKey(const ValueKey('group-request-ops-beto')), findsOneWidget);
   });
 
+  testWidgets('a team message push (team_direct) opens the Panel, where its card is', (tester) async {
+    final (m, _) = await _pumpApp(tester);
+    m.taps.add(const PushOpen(hostId: 'estudio', session: 'claude@webapp', reason: 'permission'));
+    await settle(tester);
+    expect(find.byType(SessionScreen), findsOneWidget);
+    m.taps.add(PushOpen.fromData({'v': '1', 'host_ref': 'estudio', 'reason': 'team_direct', 'team': 'acme', 'message_id': '41'})!);
+    await settle(tester, frames: 20);
+    expect(find.byType(SessionScreen), findsNothing);
+    expect(find.byType(TeamScreen), findsNothing);
+    expect(_tab(tester), 0);
+  });
+
   testWidgets('a lease escalation push opens Equipo > Tablero', (tester) async {
     final (m, _) = await _pumpApp(tester);
     m.taps.add(PushOpen.fromData({'v': '1', 'host_ref': 'estudio', 'reason': 'team_lease', 'team': 'acme', 'resource': 'ci-runner', 'lease': 'l12', 'cause': 'unanswered', 'user': 'jose', 'by': 'beto'})!);

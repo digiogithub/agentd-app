@@ -85,6 +85,33 @@ class LiveBoardRepository implements BoardRepository {
   Future<String?> assignNote(String hostId, int noteId, {required String session, bool inProgress = false}) =>
       _backlog(hostId, (c) async => (await c.noteAssign(noteId, session, inProgress: inProgress)).warning);
 
+  /// Runs a team message op on [hostId] and refreshes its board.
+  Future<T> _teamMessage<T>(String hostId, Future<T> Function(AgentdClient c) op) async {
+    final c = await _clients.forHost(hostId);
+    if (c == null) throw const TeamException(TeamFailure.unavailable, 'no reachable agentd');
+    try {
+      return await op(c);
+    } on AgentdError catch (e) {
+      throw TeamException(switch (e.code) {
+        AgentdErrorCode.forbidden => TeamFailure.forbidden,
+        AgentdErrorCode.notFound => TeamFailure.notFound,
+        AgentdErrorCode.invalid => TeamFailure.invalid,
+        AgentdErrorCode.exists || AgentdErrorCode.conflict => TeamFailure.conflict,
+        AgentdErrorCode.busy => TeamFailure.busy,
+        _ => TeamFailure.unavailable,
+      }, e.message);
+    } finally {
+      _boards[hostId]?.refresh();
+    }
+  }
+
+  @override
+  Future<TeamMessageAssignment> assignTeamMessage(String hostId, int messageId, {required String session, List<String>? channels}) =>
+      _teamMessage(hostId, (c) => c.teamMessageAssign(messageId, name: session, channels: channels));
+
+  @override
+  Future<void> dismissTeamMessage(String hostId, int messageId) => _teamMessage(hostId, (c) => c.teamMessageDismiss(messageId));
+
   void _ensureStarted() {
     _hostsSub ??= _hosts.watch().listen((list) {
       _hostsKnown = true;

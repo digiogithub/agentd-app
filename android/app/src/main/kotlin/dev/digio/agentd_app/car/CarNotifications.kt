@@ -94,6 +94,43 @@ object CarNotifications {
         }
     }
 
+    /** Tag of a team push's notification (one per team item and reason). */
+    fun teamTag(hostRef: String, team: String, reason: String, item: String) = "team/$hostRef/$team/$reason/$item"
+
+    /**
+     * A team push (no session): a plain alert whose tap reports [openKey]
+     * (the push data as `agentd-push:?...`) to the app.
+     */
+    fun postTeam(ctx: Context, tag: String, openKey: String, title: String, body: String) {
+        ensureChannel(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, tag.hashCode(),
+            Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(MainActivity.EXTRA_SESSION, openKey),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_agentd)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND)
+            .setVibrate(VIBRATION)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify(tag, ID, n)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted.
+        }
+    }
+
+    fun cancelTag(ctx: Context, tag: String) = NotificationManagerCompat.from(ctx).cancel(tag, ID)
+
     fun post(ctx: Context, m: Map<String, Any?>) {
         val tag = m["tag"] as? String ?: return
         val key = m["sessionKey"] as? String ?: return

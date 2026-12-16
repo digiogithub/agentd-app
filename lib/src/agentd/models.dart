@@ -627,6 +627,30 @@ class AgentdBoardQuestion {
   final DateTime? createdAt;
 }
 
+/// One entry of the board's `team_messages`: a message a person of a team
+/// wrote to the caller, to assign or dismiss.
+class AgentdBoardTeamMessage {
+  const AgentdBoardTeamMessage({required this.id, this.team = '', this.from = '', this.fromUser = '', this.fromSession = '', this.subject = '', this.body = '', this.createdAt});
+  factory AgentdBoardTeamMessage.fromJson(Json j) => AgentdBoardTeamMessage(
+    id: _int(j['id']),
+    team: _str(j['team']),
+    from: _str(j['from']),
+    fromUser: _str(j['from_user']),
+    fromSession: _str(j['from_session']),
+    subject: _str(j['subject']),
+    body: _str(j['body']),
+    createdAt: parseGoTime(j['created_at']),
+  );
+  final int id;
+  final String team;
+  final String from;
+  final String fromUser;
+  final String fromSession;
+  final String subject;
+  final String body;
+  final DateTime? createdAt;
+}
+
 /// One session of the board (`proto.BoardSession`).
 class AgentdBoardSession {
   const AgentdBoardSession({
@@ -659,14 +683,18 @@ class AgentdBoardSession {
 /// Answer of `board`. With `since_digest` still current: [notModified] and
 /// only the digest.
 class AgentdBoard {
-  const AgentdBoard({this.sessions = const [], this.unreadHuman = 0, this.digest = '', this.notModified = false});
+  const AgentdBoard({this.sessions = const [], this.unreadHuman = 0, this.digest = '', this.notModified = false, this.teamMessages = const []});
   factory AgentdBoard.fromJson(Json j) => AgentdBoard(
     sessions: [for (final s in _list(j['sessions'])) AgentdBoardSession.fromJson(_map(s))],
     unreadHuman: _int(j['unread_human']),
     digest: _str(j['digest']),
     notModified: _bool(j['not_modified']),
+    teamMessages: [for (final m in _list(j['team_messages'])) AgentdBoardTeamMessage.fromJson(_map(m))],
   );
   final List<AgentdBoardSession> sessions;
+
+  /// Team messages to the caller (`team:<t>/@<user>`), agentd 0.22+ owners.
+  final List<AgentdBoardTeamMessage> teamMessages;
   final int unreadHuman;
   final String digest;
   final bool notModified;

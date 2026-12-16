@@ -580,4 +580,27 @@ class AgentdTeamRepository implements TeamRepository {
   @override
   Future<TeamStatus> setPaused(String hostId, String team, {required bool paused}) async =>
       (await _run(hostId, (c) => c.teamSetPaused(team, paused: paused))).toContract();
+
+  /// Runs an op a daemon may not have: null when it does not know it (older
+  /// than the feature) or refuses this device.
+  Future<T?> _optional<T>(String hostId, Future<T> Function(AgentdClient c) op) async {
+    try {
+      return await _run(hostId, op);
+    } on TeamException catch (e) {
+      if (e.failure == TeamFailure.forbidden || (e.failure == TeamFailure.invalid && e.message.contains('unknown op'))) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<TeamProject>?> projects(String hostId, {String? team}) => _optional(hostId, (c) => c.teamProjects(team: team));
+
+  @override
+  Future<void> setProjectRemember(String hostId, String dir, {required bool remember}) => _run(hostId, (c) => c.teamProjectSet(dir, remember: remember));
+
+  @override
+  Future<void> forgetProject(String hostId, String dir) => _run(hostId, (c) => c.teamProjectForget(dir));
+
+  @override
+  Future<List<TeamAgent>?> agents(String hostId, String team) => _optional(hostId, (c) => c.teamAgents(team: team));
 }

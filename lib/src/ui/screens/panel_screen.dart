@@ -1,5 +1,5 @@
 // Panel: across every host, what waits for the human (agent questions,
-// terminal menus, blocked tasks) and what each agent is doing. Answers go
+// team messages to assign, terminal menus, blocked tasks) and what each agent is doing. Answers go
 // out from here, without opening the session.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,7 @@ import 'panel_agent_screen.dart';
 import 'panel_backlog.dart';
 import 'panel_sheets.dart';
 import 'session_screen.dart';
+import 'team_message_card.dart';
 import 'team_screen.dart';
 
 class PanelScreen extends ConsumerStatefulWidget {
@@ -231,6 +232,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
 
   static String _what(WaitingItem w) => switch (w) {
     QuestionWaiting() => 'pregunta',
+    TeamMessageWaiting() => 'mensaje de equipo',
     MenuWaiting(:final pending) => pendingLabel(pending).toLowerCase(),
     BlockedWaiting() => 'tarea bloqueada',
   };
@@ -258,6 +260,8 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
             ),
           ],
         );
+      case TeamMessageWaiting(:final message):
+        return TeamMessageCard(key: ValueKey('panel-team-message-${message.hostId}-${message.id}'), message: message, hostName: hostName);
       case MenuWaiting(:final session, :final pending):
         final busy = _busy.contains(session.key);
         final permission = isPermission(pending) && canOperate;

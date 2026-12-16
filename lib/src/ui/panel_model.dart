@@ -34,6 +34,19 @@ class QuestionWaiting extends WaitingItem {
   DateTime? get since => question.createdAt;
 }
 
+/// A message a person of a team wrote to this user, to hand to an agent.
+class TeamMessageWaiting extends WaitingItem {
+  const TeamMessageWaiting(this.message);
+  final TeamMessage message;
+
+  @override
+  String get hostId => message.hostId;
+  @override
+  String get name => message.sender;
+  @override
+  DateTime? get since => message.createdAt;
+}
+
 /// A menu on the agent's terminal (permission, question, plan).
 class MenuWaiting extends WaitingItem {
   const MenuWaiting(this.session);
@@ -66,7 +79,7 @@ class BlockedWaiting extends WaitingItem {
 class PanelData {
   const PanelData({this.waiting = const [], this.agents = const [], this.inProgress = 0, this.pending = 0});
 
-  /// Questions, then terminal menus, then blocked tasks.
+  /// Questions, then team messages, then terminal menus, then blocked tasks.
   final List<WaitingItem> waiting;
   final List<BoardSession> agents;
 
@@ -102,10 +115,12 @@ PanelData buildPanel({required Iterable<HostBoard> boards, required List<AgentSe
   bool shown(String h) => hostId == null || h == hostId;
   final withBoard = <String>{};
   final agents = <BoardSession>[];
+  final teamMessages = <WaitingItem>[];
   for (final b in boards) {
     if (!b.available || !shown(b.hostId)) continue;
     withBoard.add(b.hostId);
     agents.addAll(b.sessions);
+    teamMessages.addAll(b.teamMessages.map(TeamMessageWaiting.new));
   }
   for (final s in sessions) {
     if (s.source != SessionSource.agentd || !shown(s.hostId) || withBoard.contains(s.hostId)) continue;
@@ -129,7 +144,7 @@ PanelData buildPanel({required Iterable<HostBoard> boards, required List<AgentSe
   ]..sort(byTime);
 
   return PanelData(
-    waiting: [...questions, ...menus, ...blocked],
+    waiting: [...questions, ...(teamMessages..sort(byTime)), ...menus, ...blocked],
     agents: [for (final r in ranked) r.$3],
     inProgress: agents.fold(0, (n, a) => n + a.count(TaskStatus.inProgress)),
     pending: agents.fold(0, (n, a) => n + a.count(TaskStatus.pending)),

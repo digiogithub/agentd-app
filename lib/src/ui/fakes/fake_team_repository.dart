@@ -718,6 +718,53 @@ class FakeTeamRepository implements TeamRepository {
     _emit(hostId, 'lease');
   }
 
+  /// Remembered projects (null: a daemon without project memory).
+  List<TeamProject>? projectList = [
+    const TeamProject(dir: '/home/jose/src/api', team: team, group: 'backend', channels: ['backend'], caps: ['post', 'board', 'direct'], remember: true, lastSession: 'claude@api'),
+    const TeamProject(dir: '/home/jose/src/web', team: team, channels: ['releases'], caps: ['post', 'board'], lastSession: 'codex@web'),
+  ];
+
+  /// The team's agents (null: a daemon without the directory).
+  List<TeamAgent>? agentList = const [
+    TeamAgent(user: 'ana', display: 'Ana', session: 'claude@db', address: 'team:acme/ana/claude@db', channels: ['backend'], caps: ['post', 'board', 'direct'], group: 'backend', status: AgentStatus.working),
+    TeamAgent(user: 'beto', display: 'Beto', session: 'codex@ui', address: 'team:acme/beto/codex@ui', channels: ['releases'], caps: ['post'], status: AgentStatus.idle),
+    TeamAgent(user: me, display: 'José', session: 'claude@api', address: 'team:acme/jose/claude@api', channels: ['backend'], caps: ['post', 'board', 'direct'], group: 'backend', status: AgentStatus.waiting, attention: true),
+  ];
+
+  @override
+  Future<List<TeamProject>?> projects(String hostId, {String? team}) async {
+    calls.add(FakeCall('projects', hostId, arg: team));
+    await _check();
+    final l = projectList;
+    return l == null ? null : [for (final p in l) if (team == null || p.team == team) p];
+  }
+
+  @override
+  Future<void> setProjectRemember(String hostId, String dir, {required bool remember}) async {
+    calls.add(FakeCall('setProjectRemember', hostId, arg: '$dir:$remember'));
+    await _check();
+    final l = projectList ?? const <TeamProject>[];
+    if (!l.any((p) => p.dir == dir)) throw const TeamException(TeamFailure.notFound, 'no such project');
+    projectList = [
+      for (final p in l)
+        p.dir != dir ? p : TeamProject(dir: p.dir, team: p.team, group: p.group, channels: p.channels, caps: p.caps, remember: remember, lastSession: p.lastSession, updatedAt: DateTime.now()),
+    ];
+  }
+
+  @override
+  Future<void> forgetProject(String hostId, String dir) async {
+    calls.add(FakeCall('forgetProject', hostId, arg: dir));
+    await _check();
+    projectList = [for (final p in projectList ?? const <TeamProject>[]) if (p.dir != dir) p];
+  }
+
+  @override
+  Future<List<TeamAgent>?> agents(String hostId, String team) async {
+    calls.add(FakeCall('agents', hostId, arg: team));
+    await _check();
+    return agentList;
+  }
+
   /// Paused through [setPaused].
   bool paused = false;
 

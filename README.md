@@ -285,6 +285,20 @@ push (`team_ask`, `team_confirm`, `team_group_request`, `team_lease`) opens the 
   admin member's device later, and the team's last admin device cannot be removed.
 - **Salida**: messages of sessions with outbound review, sent or dropped by you.
 
+**Miembros** also lists the **Agentes del equipo** (every agent joined to the team that you may see:
+person, group, channels and status) and the **Proyectos recordados** of the host: project
+directories whose earlier agents were in the team. A new agent started there asks you (a normal
+question card: Sí, Sí y recordar, No) whether it joins; with **Recordar** on it joins without asking,
+and **Olvidar** stops asking. Both sections need agentd 0.22 (`team_agents`, `team_projects`).
+
+A message a person of the team writes to you (`team:<team>/@you`) shows on the Panel as a
+**Mensaje de equipo** card (sender, team, subject and the text, marked as that person's, not your
+agents'), counted in "Te esperan", with a push (`team_direct`) that opens the Panel. **Asignar** hands
+it to a running agent of that host (agents already in the team first): one that is not in the team
+joins it on the channels you tick (by default the ones remembered for its project, else the first
+channel you can read), and the agent can answer it. **Descartar** marks it read. Needs agentd 0.22
+(`team_assign`) and, through the relay, a device with the operate permission.
+
 A host can be in several teams, on different hubs. Ajustes > Equipo > **Unirse a un equipo** redeems
 an invite (`agentd://team?...`, pasted, scanned or opened from another app) on the host you pick: it
 shows the team and its hub first, and then an admin of the team has to approve it (with the hub's

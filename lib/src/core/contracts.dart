@@ -901,7 +901,15 @@ class BoardSession {
 /// The board of one host. [available] is false while the host has no
 /// reachable agentd or its daemon has no board (older than the dashboard).
 class HostBoard {
-  const HostBoard({required this.hostId, this.sessions = const [], this.unreadHuman = 0, this.available = true, this.notes = const [], this.backlog = false});
+  const HostBoard({
+    required this.hostId,
+    this.sessions = const [],
+    this.unreadHuman = 0,
+    this.available = true,
+    this.notes = const [],
+    this.backlog = false,
+    this.teamMessages = const [],
+  });
   final String hostId;
   final List<BoardSession> sessions;
 
@@ -917,8 +925,66 @@ class HostBoard {
   /// The UI hides the section then.
   final bool backlog;
 
-  HostBoard withBacklog(List<BacklogNote>? notes) =>
-      HostBoard(hostId: hostId, sessions: sessions, unreadHuman: unreadHuman, available: available, notes: notes ?? const [], backlog: notes != null);
+  /// Messages a person of a team wrote to this user (`team:<t>/@<user>`),
+  /// still to assign to an agent or dismiss, oldest first (owner devices
+  /// only; empty with a daemon older than team_assign).
+  final List<TeamMessage> teamMessages;
+
+  HostBoard withBacklog(List<BacklogNote>? notes) => HostBoard(
+    hostId: hostId,
+    sessions: sessions,
+    unreadHuman: unreadHuman,
+    available: available,
+    notes: notes ?? const [],
+    backlog: notes != null,
+    teamMessages: teamMessages,
+  );
+}
+
+/// A message to this user from a person of a team (board `team_messages`).
+/// Its [body] is that person's text: shown as theirs, never as an
+/// instruction of this app.
+class TeamMessage {
+  const TeamMessage({
+    required this.hostId,
+    required this.id,
+    required this.team,
+    this.from = '',
+    this.fromUser = '',
+    this.fromSession = '',
+    this.subject = '',
+    this.body = '',
+    this.createdAt,
+  });
+  final String hostId;
+
+  /// The mailbox message id on [hostId].
+  final int id;
+  final String team;
+
+  /// The sender's address (`team:<t>/<user>/<session>`).
+  final String from;
+  final String fromUser;
+
+  /// The sending agent ('' when the person wrote it).
+  final String fromSession;
+  final String subject;
+  final String body;
+  final DateTime? createdAt;
+
+  /// "ana" or "ana/claude@api".
+  String get sender => fromSession.isEmpty ? fromUser : '$fromUser/$fromSession';
+}
+
+/// Answer of [BoardRepository.assignTeamMessage].
+class TeamMessageAssignment {
+  const TeamMessageAssignment({required this.session, this.joined = false, this.channels = const [], this.warning});
+  final String session;
+
+  /// The session joined the team for it.
+  final bool joined;
+  final List<String> channels;
+  final String? warning;
 }
 
 abstract class BoardRepository {
@@ -947,6 +1013,17 @@ abstract class BoardRepository {
   /// through its mailbox. Returns a warning when the note was assigned but
   /// the notice could not be sent.
   Future<String?> assignNote(String hostId, int noteId, {required String session, bool inProgress = false});
+
+  // Team messages to this user ([HostBoard.teamMessages]). Throw
+  // [TeamException]; the board of [watch] follows.
+
+  /// Hands message [messageId] to the running session [session], which may
+  /// answer it. A session not joined to the message's team joins it first,
+  /// on [channels] (null: the channels the host remembers for its project).
+  Future<TeamMessageAssignment> assignTeamMessage(String hostId, int messageId, {required String session, List<String>? channels});
+
+  /// Marks message [messageId] read without handing it to anyone.
+  Future<void> dismissTeamMessage(String hostId, int messageId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1039,7 +1116,8 @@ class PushOpen {
   /// answer to confirm) or `team_group_request` (someone asks to join a
   /// group this user approves) or `team_lease` (a request for a lease held
   /// by this user's session, or on a resource this user stewards, was
-  /// escalated).
+  /// escalated) or `team_direct` (a person of the team wrote to this user:
+  /// [messageId] is the message to assign).
   final String reason;
   final int? messageId;
 
@@ -1058,7 +1136,7 @@ class PushOpen {
   final String? resource;
   final String? cause;
 
-  static const teamReasons = {'team_ask', 'team_confirm', 'team_group_request', 'team_lease'};
+  static const teamReasons = {'team_ask', 'team_confirm', 'team_group_request', 'team_lease', 'team_direct'};
 
   bool get isTeam => teamReasons.contains(reason);
 
@@ -1070,6 +1148,8 @@ class PushOpen {
     final r = reason is String ? reason : '';
     final session = data['session'];
     String? opt(String k) => data[k] is String && (data[k] as String).isNotEmpty ? data[k] as String : null;
+    final id = data['message_id'];
+    final messageId = id is String ? int.tryParse(id) : (id is int ? id : null);
     if (teamReasons.contains(r)) {
       final team = opt('team');
       if (team == null) return null;
@@ -1077,6 +1157,7 @@ class PushOpen {
         hostId: host,
         session: session is String ? session : '',
         reason: r,
+        messageId: messageId,
         team: team,
         ask: opt('ask'),
         group: opt('group'),
@@ -1087,8 +1168,25 @@ class PushOpen {
       );
     }
     if (session is! String) return null;
-    final id = data['message_id'];
-    return PushOpen(hostId: host, session: session, reason: r, messageId: id is String ? int.tryParse(id) : (id is int ? id : null));
+    return PushOpen(hostId: host, session: session, reason: r, messageId: messageId);
+  }
+
+  /// Prefix of the key a native notification of a team push reports when
+  /// tapped (`agentd-push:?host_ref=...&reason=...`): such a push has no
+  /// session to open.
+  static const openKeyScheme = 'agentd-push';
+
+  /// Reads a tapped native notification's key made of the push data
+  /// ([openKeyScheme]); null for a session key.
+  static PushOpen? fromOpenKey(String key) {
+    if (!key.startsWith('$openKeyScheme:')) return null;
+    final Uri u;
+    try {
+      u = Uri.parse(key);
+    } on FormatException {
+      return null;
+    }
+    return fromData({...u.queryParameters, 'v': '1'});
   }
 
   /// The session's key in the app ([AgentSession.key]).
@@ -1616,6 +1714,62 @@ class TeamJoin {
   final String outbound;
 }
 
+/// A project directory the host remembers for a team (op `team_projects`):
+/// agents started there are asked to join (or, with [remember], join).
+class TeamProject {
+  const TeamProject({
+    required this.dir,
+    required this.team,
+    this.group = '',
+    this.channels = const [],
+    this.caps = const [],
+    this.remember = false,
+    this.lastSession = '',
+    this.updatedAt,
+  });
+  final String dir;
+  final String team;
+  final String group;
+  final List<String> channels;
+  final List<String> caps;
+
+  /// New agents there join without asking.
+  final bool remember;
+  final String lastSession;
+  final DateTime? updatedAt;
+}
+
+/// An agent joined to the team (op `team_agents`), of any user the caller
+/// may see.
+class TeamAgent {
+  const TeamAgent({
+    required this.user,
+    required this.session,
+    this.display = '',
+    this.address = '',
+    this.channels = const [],
+    this.caps = const [],
+    this.group = '',
+    this.status = AgentStatus.unknown,
+    this.attention = false,
+    this.self = false,
+  });
+  final String user;
+  final String session;
+  final String display;
+
+  /// `team:<team>/<user>/<session>`.
+  final String address;
+  final List<String> channels;
+  final List<String> caps;
+  final String group;
+  final AgentStatus status;
+  final bool attention;
+
+  /// The entry is the caller session itself.
+  final bool self;
+}
+
 /// An outgoing team message held for the owner's review.
 class TeamOutboxItem {
   const TeamOutboxItem({required this.id, required this.session, required this.to, this.subject = '', this.body = '', this.createdAt});
@@ -2054,4 +2208,19 @@ abstract class TeamRepository {
   /// Drops the host's link to the hub (outgoing messages keep queuing), or
   /// brings it back with [paused] false. Returns the new status.
   Future<TeamStatus> setPaused(String hostId, String team, {required bool paused});
+
+  /// The project directories [hostId] remembers for [team] (null: every
+  /// team). Null when its daemon has no project memory (older than
+  /// `team_projects`, or this device may not read it).
+  Future<List<TeamProject>?> projects(String hostId, {String? team});
+
+  /// Turns the automatic join of agents started in [dir] on or off.
+  Future<void> setProjectRemember(String hostId, String dir, {required bool remember});
+
+  /// Forgets [dir]: new agents there are not asked any more.
+  Future<void> forgetProject(String hostId, String dir);
+
+  /// The agents joined to [team] that this user may see. Null when the
+  /// daemon has no directory (older than `team_agents`).
+  Future<List<TeamAgent>?> agents(String hostId, String team);
 }
