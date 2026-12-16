@@ -62,7 +62,8 @@ app id), not a server credential; it stays out of git anyway so that forks use t
   plain alert (no Reply) tagged `team/<host_ref>/<team>/<reason>/<ask|message_id|lease|group/user>`,
   and the `resolved` push with the same item and `resolves` cancels it. Its tap hands the push data
   to the app as the key `agentd-push:?host_ref=...&reason=...` (`PushOpen.fromOpenKey`). Before
-  1.28.0 such pushes were dropped (no session).
+  1.28.0 such pushes were dropped (no session). The daemon debounces `team_direct` per sender (30 s):
+  a burst from one person may push only the first message; the Panel lists all of them.
 - Android: channel `agentd_alerts` ("Decisiones pendientes", high importance, notification sound
   and a short vibration) created by `CarNotifications.ensureChannel` (at start and on every push) and
   set as the FCM default channel in the manifest. It replaces `agentd_attention` (created without

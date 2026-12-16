@@ -736,8 +736,18 @@ agentd 0.22.0 was out.
 - Push `team_direct` → Panel. Data-mode team pushes (no session) are now drawn natively, see
   `docs/push.md`.
 - Tests: `test/agentd/team_assign_test.dart`, `test/data/team_messages_repository_test.dart`,
-  `test/ui/team_message_test.dart`, `test/ui/push_ui_test.dart`. Live check against agentd 0.22.0
-  still to do.
+  `test/ui/team_message_test.dart`, `test/ui/push_ui_test.dart`.
+- Live check `test/agentd/live_team_assign_test.dart` (genesis, member admitted, beto's agent writes
+  to @jose twice, board order and fields, team_agents, assign to a session not in the team that joins
+  #general and gets the message typed in, a second assign refused, dismiss, project remembered,
+  remember on, forget). Passed against agentd v0.22.0 on 2026-12-16 (local relay + hub + two
+  throwaway daemons). The join briefing is typed into a session right after `team_join`: a command
+  sent at once mixes with it, so the test waits for it.
+- Pinned by implementation (agentd #4211, #4213): `team_message_assign` takes channels with or
+  without `#`, and without channels uses the project memory (else `invalid` "channels required");
+  already read / assigned = `conflict`, unknown = `not_found`. The daemon's `team_direct` push is
+  keyed and debounced (30 s) per sender; the data has no sender, so the app keys its native
+  notification per `message_id` (agreed with agentd).
 
 ## Team groups (AGED-US-0075, design §18)
 
