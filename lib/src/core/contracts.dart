@@ -291,6 +291,7 @@ class HostCapabilities {
     this.runtimeDir,
     this.agentdSocket,
     this.tools = const {},
+    this.detected = true,
   });
 
   final String os; // Linux, Darwin
@@ -300,6 +301,10 @@ class HostCapabilities {
   final String? runtimeDir; // $XDG_RUNTIME_DIR
   final String? agentdSocket; // resolved daemon socket path, when agentd is there
   final Map<String, ToolInfo> tools;
+
+  /// False when the shell detection failed: [tools] is empty because nothing
+  /// is known, not because nothing is installed.
+  final bool detected;
 
   bool has(String tool) => tools[tool]?.installed ?? false;
 }

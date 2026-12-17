@@ -88,6 +88,26 @@ void main() {
     await r.dispose();
   });
 
+  test('a failed detection is marked as not detected and runs again on the next connect', () async {
+    final r = repo();
+    await r.save(cfg);
+    detect.error = StateError('boom');
+    await r.connect('mini');
+    var h = (await r.watch().first).single;
+    expect(h.state, HostState.online);
+    expect(h.error, 'No se pudo detectar el host');
+    expect(h.capabilities!.detected, isFalse);
+    expect(h.capabilities!.tools, isEmpty);
+    detect.error = null;
+    await r.connect('mini');
+    h = (await r.watch().first).single;
+    expect(detect.detects, 2);
+    expect(h.capabilities!.detected, isTrue);
+    expect(h.capabilities!.has('zellij'), isTrue);
+    expect(h.error, isNull);
+    await r.dispose();
+  });
+
   test('a failed connect is an error state with a Spanish message', () async {
     final r = repo();
     await r.save(cfg);

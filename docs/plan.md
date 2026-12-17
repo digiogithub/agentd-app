@@ -291,6 +291,13 @@ Protocol v1 and design live in agentd: `docs/plans/agentd/relay_plan.md` (normat
   a reported entry wins: available = "instalado" (version from the shell detection if any), not
   available = "no encontrado en el host" on relay (no provisioning, Lanzar disabled) or
   "Instalar…" on SSH; not reported = "en el host" on relay, the shell detection on SSH.
+  Failed shell detection (1.28.1, 2026-12-17, same rules as agentd-desktop): the host keeps
+  `HostCapabilities(detected: false)` (tools unknown, not missing; the host row reads
+  "SSH · sin detectar") and the next connect detects again. Nueva sesión then: target agentd is
+  available when the daemon answers (`info.harness_bins` loaded) even without detected agentd;
+  agent tiles on any target fall back to the daemon's lookup (same machine), and with neither they
+  read "sin detectar" (launchable, never "Instalar…"); opening it on such an online SSH host runs
+  the detection once in the background (`connect`), the hosts stream redraws the screen.
 - **UI**: Añadir host has `SSH | Invitación relay` (paste, device name, "Aprueba en el host" while
   the host waits); `agentd://relay` links open it (app_links; Android intent filter, iOS URL scheme;
   Flutter's route deep linking is off). Hosts list: `relay` + scope tags, offline reason. Session

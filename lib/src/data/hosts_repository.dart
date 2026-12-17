@@ -214,12 +214,12 @@ class SshHostsRepository implements HostsRepository {
 
     var caps = _hosts[hostId]?.capabilities;
     String? error;
-    if (detect || caps == null) {
+    if (detect || caps == null || !caps.detected) {
       try {
         caps = await _provision.detect(shell);
       } catch (_) {
         error = 'No se pudo detectar el host';
-        caps ??= const HostCapabilities();
+        caps ??= const HostCapabilities(detected: false);
       }
     }
     _set(hostId, (h) => HostStatus(h.config, state: HostState.online, capabilities: caps, error: error, sessionCount: h.sessionCount));

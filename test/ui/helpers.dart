@@ -1,6 +1,7 @@
 // Shared setup of the UI widget tests: phone-sized surface, fakes wired
 // through ProviderScope overrides, no runtime font fetching.
 
+import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
 import 'package:agentd_app/src/ui/fakes/fake_team_repository.dart';
 import 'package:agentd_app/src/ui/providers.dart';
@@ -12,8 +13,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Fakes {
-  Fakes({Duration provisionDelay = const Duration(milliseconds: 10)})
-    : hosts = FakeHostsRepository(),
+  Fakes({Duration provisionDelay = const Duration(milliseconds: 10), List<HostStatus>? hosts})
+    : hosts = FakeHostsRepository(hosts: hosts),
       sessions = FakeSessionsRepository(),
       mail = FakeMailRepository(),
       board = FakeBoardRepository(),

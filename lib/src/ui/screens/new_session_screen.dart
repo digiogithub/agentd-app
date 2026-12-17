@@ -95,11 +95,26 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     if (h != null && h.config.isRelay) return t == LaunchTarget.agentd && caps != null;
     if (caps == null) return t == LaunchTarget.shell;
     return switch (t) {
-      LaunchTarget.agentd => caps.has('agentd'),
+      // A daemon that answers (info loaded) counts even when detection missed it.
+      LaunchTarget.agentd => caps.has('agentd') || _support.harnessBins != null,
       LaunchTarget.zellij => caps.has('zellij'),
       LaunchTarget.tmux => caps.has('tmux'),
       LaunchTarget.shell => true,
     };
+  }
+
+  /// Hosts whose failed detection was retried while this screen is open.
+  final Set<String> _redetected = {};
+
+  /// An online SSH host whose shell detection failed (or never ran) is
+  /// detected again once, in the background; the hosts stream redraws the
+  /// screen when it finishes. Relay hosts have no shell.
+  void _redetect(HostStatus? h) {
+    if (h == null || h.config.isRelay || h.state != HostState.online) return;
+    if (h.capabilities?.detected ?? false) return;
+    if (!_redetected.add(h.config.id)) return;
+    final hosts = ref.read(hostsRepositoryProvider);
+    Future.microtask(() => hosts.connect(h.config.id)).ignore();
   }
 
   bool get _terminal => _kind == OpenKind.terminal && (!_relay || _support.runShell);
@@ -204,6 +219,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     _relay = host?.config.isRelay ?? false;
     _support = host == null ? const LaunchSupport() : (ref.watch(launchSupportProvider(host.config.id)).value ?? const LaunchSupport());
     final caps = host?.capabilities;
+    _redetect(host);
     final target = _targetAvailable(host, _target) ? _target : LaunchTarget.values.firstWhere((t) => _targetAvailable(host, t));
 
     // agentd aliases first; without agentd (or aliases) the projects of the
@@ -421,13 +437,17 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
 
   /// Whether agent [id] can be launched and how its tile reads. The daemon's
   /// own lookup (`info.harness_bins`) wins for agentd launches and always
-  /// over the relay; otherwise the shell detection of the host.
+  /// over the relay; otherwise the shell detection of the host. Without a
+  /// detection (failed or not run yet) the daemon's lookup stands in (same
+  /// machine); with neither the agent is unknown, not missing.
   _AgentState _agentState(String id, HostCapabilities? caps, LaunchTarget target) {
     final tool = caps?.tools[id];
     final version = tool?.version != null ? ' · ${tool!.version}' : '';
-    final daemon = _relay || target == LaunchTarget.agentd ? _support.available(id) : null;
+    final detected = caps?.detected ?? false;
+    final daemon = _relay || target == LaunchTarget.agentd || !detected ? _support.available(id) : null;
     if (daemon == true) return _AgentState('instalado$version');
     if (_relay) return daemon == false ? const _AgentState('no encontrado en el host', launchable: false, warn: true) : const _AgentState('en el host');
+    if (!detected && daemon == null) return const _AgentState('sin detectar', warn: true);
     if (daemon == false || !(tool?.installed ?? false)) return const _AgentState('Instalar…', launchable: false, warn: true, install: true);
     return _AgentState('instalado$version');
   }
@@ -485,6 +505,7 @@ String _hostSub(HostStatus h) {
   final v = h.capabilities?.tools['agentd'];
   if (h.state != HostState.online) return 'Sin conexión';
   if (h.config.isRelay) return 'agentd · relay';
+  if (!(h.capabilities?.detected ?? false)) return 'SSH · sin detectar';
   return (v?.installed ?? false) ? 'agentd ${v!.version ?? ''} · SSH'.replaceAll('  ', ' ') : 'SSH · sin agentd';
 }
 

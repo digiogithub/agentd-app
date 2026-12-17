@@ -195,7 +195,8 @@ a Desktop Head Unit test: `docs/android-auto.md`.
    (guests never launch nor terminate; daemons before that rule ask for `admin`); `admin` = also
    devices, labels and configuration. Agent tiles follow the daemon's own lookup of the CLIs
    (`info.harness_bins`): "no encontrado en el host" disables Lanzar. The daemon enforces the
-   same rules.
+   same rules. On an SSH host whose detection failed, Nueva sesión uses the same daemon
+   lookup, shows unknown agents as "sin detectar" (not "Instalar…") and detects the host again.
 
 Each pairing generates a new X25519 device key for that host (secure storage, never leaves the
 phone); removing the host deletes it (revoke it on the host too: `agentd relay devices revoke`).

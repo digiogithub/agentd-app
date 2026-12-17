@@ -1,4 +1,5 @@
 import 'package:agentd_app/src/core/contracts.dart';
+import 'package:agentd_app/src/ui/fakes/sample_data.dart';
 import 'package:agentd_app/src/ui/screens/add_host_screen.dart';
 import 'package:agentd_app/src/ui/screens/hosts_screen.dart';
 import 'package:agentd_app/src/ui/screens/new_session_screen.dart';
@@ -54,6 +55,47 @@ void main() {
       await tester.pump();
       expect(find.bySemanticsLabel(_tile('Claude Code, instalado · 2.4')), findsOneWidget);
       expect(find.bySemanticsLabel(_tile('opencode, Instalar…')), findsOneWidget);
+    });
+
+    testWidgets('a failed detection falls back to the daemon lookup and runs again', (tester) async {
+      final f = Fakes(
+        hosts: [
+          for (final h in sampleHosts)
+            if (h.config.id == 'estudio')
+              HostStatus(h.config, state: HostState.online, capabilities: const HostCapabilities(detected: false), error: 'No se pudo detectar el host')
+            else
+              h,
+        ],
+      );
+      f.sessions.launchSupports['estudio'] = const LaunchSupport(harnessBins: {'claude': true, 'codex': false});
+      await pumpUi(tester, const NewSessionScreen(hostId: 'estudio'), fakes: f, height: 1100);
+      await settle(tester);
+      expect(find.text('SSH · sin detectar'), findsOneWidget);
+      // The daemon answers: agentd stays available and its lookup stands in.
+      expect(find.bySemanticsLabel(_tile('Claude Code, instalado')), findsOneWidget);
+      expect(find.bySemanticsLabel(_tile('Codex, Instalar…')), findsOneWidget);
+      expect(find.bySemanticsLabel(_tile('opencode, sin detectar')), findsOneWidget);
+      await tester.tap(find.text('SSH'));
+      await tester.pump();
+      expect(find.bySemanticsLabel(_tile('Claude Code, instalado')), findsOneWidget);
+      expect(find.bySemanticsLabel(_tile('opencode, sin detectar')), findsOneWidget);
+      // Detection runs again once, in the background.
+      expect(f.hosts.connected, ['estudio']);
+      await tester.pump();
+      expect(f.hosts.connected, ['estudio']);
+    });
+
+    testWidgets('a failed detection without a daemon answer shows agents as unknown', (tester) async {
+      final f = Fakes(
+        hosts: [
+          for (final h in sampleHosts)
+            h.config.id == 'estudio' ? HostStatus(h.config, state: HostState.online, capabilities: const HostCapabilities(detected: false)) : h,
+        ],
+      );
+      await pumpUi(tester, const NewSessionScreen(hostId: 'estudio'), fakes: f, height: 1100);
+      await settle(tester);
+      expect(find.text('Instalar…'), findsNothing);
+      expect(find.bySemanticsLabel(_tile('Claude Code, sin detectar')), findsOneWidget);
     });
 
     testWidgets('a missing agent opens provisioning', (tester) async {
