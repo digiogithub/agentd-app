@@ -561,6 +561,15 @@ Full notes: `docs/carplay.md`.
   entitlement for device builds.
 - Keychain: `SecureKeyStore` items are `first_unlock_this_device` on iOS (José, 2026-12-17), older
   items rewritten on first read, so CarPlay works with the iPhone locked.
+- Simulator check (2026-12-17): the iOS 27.2 CarPlay home lists the app (`Added application:
+  es.digio.agentd`); the Panel was not seen, because Xcode 27.2 replaced Simulator.app with
+  DeviceHub, whose CarPlay window needs the separate CarPlay Simulator tool. On an iOS 26.3
+  simulator (Xcode 26.3 Simulator) CarPlay skips the app: it reads the entitlement from the code
+  signature, which an ad-hoc build cannot carry. Parked by José.
+- App Store (2026-12-17, José): bundle id `es.digio.agentd` (same as Android), DIGIO team
+  `LRE923483J`, display name `agentd`, `ios/ExportOptions.plist` (app-store-connect, automatic
+  signing). The CarPlay entitlement is only in the Debug configuration until Apple grants it. No
+  `GoogleService-Info.plist` yet: no push on iOS.
 
 
 ## Team channels (M1: device keys and signed statements)

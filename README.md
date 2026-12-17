@@ -40,6 +40,10 @@ It also writes the Google Play bundle `agentd-app-<version>-<5000+build>.aab` (v
 APKs), not attached to GitHub: upload it to the Play internal testing track in Play Console.
 `scripts/release.sh --dry-run` builds and checks without publishing.
 
+iOS (App Store): on the Mac, `flutter build ipa --release --export-options-plist=ios/ExportOptions.plist`
+from the tagged commit writes `build/ios/ipa/agentd_app.ipa` (bundle id `es.digio.agentd`, DIGIO team
+`LRE923483J`, automatic signing), uploaded to App Store Connect by José (Transporter or `altool`).
+
 ## One prompt to several agents
 
 In the Agentes tab, the checklist button of the header (**Seleccionar varios**) turns the list
@@ -179,7 +183,8 @@ a Desktop Head Unit test: `docs/android-auto.md`.
 The same car Panel on iOS (1.29.0): agents waiting for a decision, blocked tasks, the other agents;
 per agent its options (tap to answer), "Escuchar conclusión" and "Últimas líneas", read aloud. No
 dictated replies or car notifications yet (they need SiriKit). Needs Apple's CarPlay communication
-entitlement on a device; the Simulator works as is. Details: `docs/carplay.md`.
+entitlement on a device, so Release builds (App Store) leave it out until Apple grants it: the scene
+is there but CarPlay does not list the app. Details: `docs/carplay.md`.
 
 ## Relay hosts
 

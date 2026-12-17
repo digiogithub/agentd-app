@@ -32,9 +32,11 @@ engine ignores `notify` / `cancel` for now.
   `CPTemplateApplicationSceneSessionRoleApplication` in `Info.plist`. Drawing only: decisions stay in
   Dart (`CarHub`).
 - `ios/Runner/CarPlay/CarSpeaker.swift`: text to speech.
-- Entitlement `com.apple.developer.carplay-communication` (`ios/Runner/Runner.entitlements`). The
-  Simulator honours it as is; a device or TestFlight build needs Apple to grant the CarPlay
-  communication entitlement to the team and a provisioning profile that carries it.
+- Entitlement `com.apple.developer.carplay-communication` (`ios/Runner/Runner.entitlements`), set
+  in the Debug configuration only. Profile and Release (App Store) builds leave it out: a device,
+  TestFlight or App Store build needs Apple to grant the CarPlay communication entitlement to the
+  DIGIO team first. Once granted, add `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements` to
+  Release and Profile.
 
 - Keychain: SSH and relay keys (`SecureKeyStore`) are `first_unlock_this_device` (José,
   2026-12-17), so the engine connects while the iPhone is locked; items from earlier versions are
@@ -45,9 +47,14 @@ engine ignores `notify` / `cancel` for now.
 ```sh
 flutter build ios --simulator --debug
 xcrun simctl install booted build/ios/iphonesimulator/Runner.app
-xcrun simctl launch booted dev.digio.agentdApp
+xcrun simctl launch booted es.digio.agentd
 ```
 
-Then Simulator > I/O > External Displays > CarPlay: the agentd icon is on the CarPlay home screen.
+Then open the CarPlay display: the agentd icon is on the CarPlay home screen. With Xcode 27.2 the
+simulator window is DeviceHub, whose CarPlay window needs Apple's separate CarPlay Simulator tool
+(Additional Tools for Xcode); the iOS 27.2 CarPlay home does list the app. An iOS 26.3 simulator
+(Xcode 26.3 Simulator > I/O > External Displays > CarPlay) skips it: that CarPlay reads the
+entitlement from the code signature, and an ad-hoc build cannot carry a restricted entitlement
+there (the app then fails to launch).
 New Swift files must be added to the Runner target (`project.pbxproj`), for example with the
 `xcodeproj` gem that ships with CocoaPods.

@@ -53,6 +53,11 @@ The script refuses an untagged or dirty HEAD, a tag that differs from `pubspec.y
 an existing release, and a missing `android/key.properties` (never ship debug-signed APKs). Publishing
 is outward-facing: only with José's direct OK.
 
+iOS: on the Mac (mac-mini-de-digio, Flutter in `~/development/flutter`), from the tagged commit,
+`flutter build ipa --release --export-options-plist=ios/ExportOptions.plist` (bundle id
+`es.digio.agentd`, DIGIO team `LRE923483J`); José uploads the IPA to App Store Connect. Do not add
+the CarPlay entitlement to Release until Apple grants it (`docs/carplay.md`).
+
 ## Conventions
 
 - English for code, comments, identifiers, docs and commits. UI copy in Spanish.
