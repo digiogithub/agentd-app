@@ -558,7 +558,9 @@ Full notes: `docs/carplay.md`.
 - First iOS builds: Flutter 3.50.0 on mac-mini-de-digio (`~/development/flutter`), simulator build
   and launch checked on iOS 27.2 (2026-12-17).
 - Not done: dictated replies and car notifications (SiriKit `INSendMessageIntent`), Apple's CarPlay
-  entitlement for device builds, keychain items readable while the iPhone is locked.
+  entitlement for device builds.
+- Keychain: `SecureKeyStore` items are `first_unlock_this_device` on iOS (José, 2026-12-17), older
+  items rewritten on first read, so CarPlay works with the iPhone locked.
 
 
 ## Team channels (M1: device keys and signed statements)

@@ -6,6 +6,8 @@
 // decrypted: the secure store is the protection, so the passphrase is never
 // kept. Nothing here logs key material.
 
+import 'dart:io' show Platform;
+
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pinenacl/ed25519.dart' as ed25519;
@@ -136,17 +138,46 @@ class MemoryKeyStore extends KeyStore {
 
 /// [KeyStore] in the platform secure storage (iOS Keychain, Android
 /// Keystore).
+///
+/// iOS items are readable after the first unlock since boot, on this device
+/// only (`first_unlock_this_device`, José 2026-12-17): the CarPlay engine
+/// connects while the iPhone is locked, as Android Auto does. Items written by
+/// earlier versions (`unlocked`) are rewritten under the new level the first
+/// time they are read in a process ([rewrite]; a failure is ignored and
+/// retried at the next read).
 class SecureKeyStore extends KeyStore {
-  SecureKeyStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
+  SecureKeyStore([FlutterSecureStorage? storage, bool? rewrite])
+    : _storage = storage ?? const FlutterSecureStorage(iOptions: iosOptions),
+      _rewrite = rewrite ?? Platform.isIOS;
+
+  static const iosOptions = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device);
 
   final FlutterSecureStorage _storage;
+  final bool _rewrite;
+  final Set<String> _current = {};
 
   @override
-  Future<String?> readSecret(String name) => _storage.read(key: name);
+  Future<String?> readSecret(String name) async {
+    final v = await _storage.read(key: name);
+    if (v != null && _rewrite && !_current.contains(name)) {
+      try {
+        // The plugin finds an item under any level and replaces it under ours.
+        await _storage.write(key: name, value: v);
+        _current.add(name);
+      } catch (_) {}
+    }
+    return v;
+  }
 
   @override
-  Future<void> writeSecret(String name, String value) => _storage.write(key: name, value: value);
+  Future<void> writeSecret(String name, String value) async {
+    await _storage.write(key: name, value: value);
+    _current.add(name);
+  }
 
   @override
-  Future<void> deleteSecret(String name) => _storage.delete(key: name);
+  Future<void> deleteSecret(String name) async {
+    await _storage.delete(key: name);
+    _current.remove(name);
+  }
 }

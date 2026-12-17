@@ -3,12 +3,60 @@ import 'dart:typed_data';
 import 'package:agentd_app/src/transport/errors.dart';
 import 'package:agentd_app/src/transport/key_store.dart';
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pinenacl/ed25519.dart' as ed;
 
 import 'fixtures.dart';
 
+class _Storage implements FlutterSecureStorage {
+  final values = <String, String>{};
+  final writes = <String>[];
+
+  @override
+  Future<String?> read({required String key, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, AppleOptions? mOptions, WindowsOptions? wOptions}) async => values[key];
+
+  @override
+  Future<void> write({required String key, required String? value, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, AppleOptions? mOptions, WindowsOptions? wOptions}) async {
+    writes.add(key);
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete({required String key, AppleOptions? iOptions, AndroidOptions? aOptions, LinuxOptions? lOptions, WebOptions? webOptions, AppleOptions? mOptions, WindowsOptions? wOptions}) async => values.remove(key);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  test('iOS keychain items are readable after the first unlock, this device only', () {
+    expect(SecureKeyStore.iosOptions.toMap()['accessibility'], 'first_unlock_this_device');
+  });
+
+  test('a secret written by an earlier version is rewritten once on first read', () async {
+    final st = _Storage()..values['old'] = 'v';
+    final ks = SecureKeyStore(st, true);
+    expect(await ks.readSecret('old'), 'v');
+    expect(await ks.readSecret('old'), 'v');
+    expect(st.writes, ['old']);
+    await ks.writeSecret('new', 'w');
+    expect(await ks.readSecret('new'), 'w');
+    expect(st.writes, ['old', 'new']);
+    expect(await ks.readSecret('missing'), isNull);
+    expect(st.writes, ['old', 'new']);
+  });
+
+  test('no rewrite off iOS', () async {
+    final st = _Storage()..values['old'] = 'v';
+    expect(await SecureKeyStore(st, false).readSecret('old'), 'v');
+    expect(st.writes, isEmpty);
+  });
+
   test('generate -> PEM -> parse back gives the same public key and signs', () {
     final pair = generateEd25519();
     final pem = pair.toPem();

@@ -36,6 +36,10 @@ engine ignores `notify` / `cancel` for now.
   Simulator honours it as is; a device or TestFlight build needs Apple to grant the CarPlay
   communication entitlement to the team and a provisioning profile that carries it.
 
+- Keychain: SSH and relay keys (`SecureKeyStore`) are `first_unlock_this_device` (José,
+  2026-12-17), so the engine connects while the iPhone is locked; items from earlier versions are
+  rewritten under that level the first time a process reads them. Team device keys already were.
+
 ## Build and test (Mac)
 
 ```sh
