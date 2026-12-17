@@ -56,6 +56,7 @@ AgentSession _copy(
   pending: clearPending ? null : (pending ?? s.pending),
   detail: s.detail,
   team: s.team,
+  acp: s.acp,
 );
 
 class LiveSessionsRepository implements SessionsRepository {
@@ -591,11 +592,20 @@ class LiveSessionsRepository implements SessionsRepository {
     return LaunchSupport(
       harnessBins: bins == null ? null : {for (final b in bins) b.name: b.available},
       runShell: info.has('run_shell'),
+      acp: info.has(kFeatureAcp),
+      acpBins: bins == null || !info.has(kFeatureAcp) ? null : {for (final b in bins) b.name: b.acpAvailable},
     );
   }
 
   @override
-  Future<AgentSession> launch({required String hostId, required SessionSource where, required String project, required String harness, String? firstPrompt}) async {
+  Future<AgentSession> launch({
+    required String hostId,
+    required SessionSource where,
+    required String project,
+    required String harness,
+    String? firstPrompt,
+    LaunchMode mode = LaunchMode.terminal,
+  }) async {
     _ensureStarted();
     final h = _hostStatus[hostId];
     switch (where) {
@@ -604,6 +614,15 @@ class LiveSessionsRepository implements SessionsRepository {
         if (c == null) throw StateError('host $hostId has no reachable agentd');
         final aliases = await _aliasDirs(hostId);
         final p = project.trim();
+        // The launch mode goes on the wire only to daemons with feature acp
+        // (older ones reject the unknown field): explicit, so a profile
+        // run_mode does not override the app's choice.
+        String? runMode;
+        if (!_isShell(harness) && ((await _info(hostId))?.has(kFeatureAcp) ?? false)) {
+          runMode = mode == LaunchMode.acp ? kRunModeAcp : kRunModeTerminal;
+        } else if (mode == LaunchMode.acp && !_isShell(harness)) {
+          throw UnsupportedError('this daemon cannot launch ACP sessions');
+        }
         final AgentdSessionInfo info;
         if (h?.config.isRelay ?? false) {
           // Over the relay the daemon starts harnesses from its profiles
@@ -616,7 +635,7 @@ class LiveSessionsRepository implements SessionsRepository {
             if (!((await _info(hostId))?.has('run_shell') ?? false)) throw UnsupportedError('this daemon cannot open a terminal over the relay');
             info = await _runNumbered((name) => c.run(target: p, harness: kShellHarness, name: name), p);
           } else {
-            info = await c.run(target: p, harness: harness);
+            info = await c.run(target: p, harness: harness, mode: runMode);
           }
         } else if (_isShell(harness)) {
           final target = aliases.containsKey(p) ? p : await _absDir(hostId, await _dir(hostId, p));
@@ -633,7 +652,7 @@ class LiveSessionsRepository implements SessionsRepository {
           );
         } else {
           final target = aliases.containsKey(p) ? p : await _absDir(hostId, await _dir(hostId, p));
-          info = await c.run(target: target, harness: harness, cwd: await _home(hostId));
+          info = await c.run(target: target, harness: harness, cwd: await _home(hostId), mode: runMode);
         }
         final s = toAgentSession(info, hostId: hostId);
         _agentd[hostId]?.upsert(info);

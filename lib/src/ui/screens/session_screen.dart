@@ -57,10 +57,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   bool get _hasChat => widget.session.source == SessionSource.agentd;
 
+  /// ACP sessions have no terminal: chat only, links to the terminal open
+  /// the chat.
+  bool get _acp => widget.session.acp || (_view?.session.acp ?? false);
+
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab ?? (_hasChat ? SessionTab.chat : SessionTab.terminal);
+    _tab = widget.session.acp ? SessionTab.chat : (widget.initialTab ?? (_hasChat ? SessionTab.chat : SessionTab.terminal));
     _terminalOpened = _tab == SessionTab.terminal;
     if (_hasChat) {
       _sub = ref
@@ -106,6 +110,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _session;
+    if (_acp && _tab == SessionTab.terminal) _tab = SessionTab.chat;
     final host = ref.watch(hostNamesProvider)[s.hostId] ?? '';
     final repo = ref.read(sessionsRepositoryProvider);
     // Relay hosts: what the device's scope allows (SSH hosts allow all).
@@ -120,7 +125,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (_teamChange?.join case final j? when !teams.contains(j.team)) _teamChange = null;
     final subtitle = _tab == SessionTab.terminal
         ? [if (host.isNotEmpty) host, ?_size, if (observe) 'observando'].join(' · ')
-        : [if (host.isNotEmpty) host, ?s.cwd, if (s.turn != null) 'turno ${s.turn}'].join(' · ');
+        : [if (host.isNotEmpty) host, if (_acp) 'ACP', ?s.cwd, if (s.turn != null) 'turno ${s.turn}'].join(' · ');
 
     return Scaffold(
       body: SafeArea(
@@ -177,6 +182,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                         ),
                     ],
                   ),
+                  if (!_acp) ...[
                   const SizedBox(height: 12),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -190,6 +196,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                       }),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),
@@ -208,7 +215,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MailboxScreen(hostId: s.hostId, pushed: true))),
                         )
                       : _NoChat(source: s.source),
-                  _terminalOpened
+                  _terminalOpened && !_acp
                       ? TerminalTab(
                           session: s,
                           observe: observe,

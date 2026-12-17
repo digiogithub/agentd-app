@@ -279,7 +279,14 @@ class _ProjectsSessions extends _Delegating {
 class _FailingLaunch extends _Delegating {
   _FailingLaunch(super.inner);
   @override
-  Future<AgentSession> launch({required String hostId, required SessionSource where, required String project, required String harness, String? firstPrompt}) async =>
+  Future<AgentSession> launch({
+    required String hostId,
+    required SessionSource where,
+    required String project,
+    required String harness,
+    String? firstPrompt,
+    LaunchMode mode = LaunchMode.terminal,
+  }) async =>
       throw ArgumentError('relative path over relay');
 }
 
@@ -296,8 +303,14 @@ class _Delegating implements SessionsRepository {
   @override
   Future<void> interrupt(AgentSession s) => inner.interrupt(s);
   @override
-  Future<AgentSession> launch({required String hostId, required SessionSource where, required String project, required String harness, String? firstPrompt}) =>
-      inner.launch(hostId: hostId, where: where, project: project, harness: harness, firstPrompt: firstPrompt);
+  Future<AgentSession> launch({
+    required String hostId,
+    required SessionSource where,
+    required String project,
+    required String harness,
+    String? firstPrompt,
+    LaunchMode mode = LaunchMode.terminal,
+  }) => inner.launch(hostId: hostId, where: where, project: project, harness: harness, firstPrompt: firstPrompt, mode: mode);
   @override
   Future<List<String>> projects(String hostId) => inner.projects(hostId);
   @override

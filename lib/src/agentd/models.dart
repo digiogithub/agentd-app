@@ -114,11 +114,48 @@ class AgentdInfo {
 
 /// One entry of `info.harness_bins` (`path` is omitted over the relay).
 class AgentdHarnessBin {
-  const AgentdHarnessBin({required this.name, required this.available, this.path});
-  factory AgentdHarnessBin.fromJson(Json j) => AgentdHarnessBin(name: _str(j['name']), available: _bool(j['available']), path: _strOrNull(j['path']));
+  const AgentdHarnessBin({required this.name, required this.available, this.path, this.acpAvailable = false});
+  factory AgentdHarnessBin.fromJson(Json j) => AgentdHarnessBin(
+    name: _str(j['name']),
+    available: _bool(j['available']),
+    path: _strOrNull(j['path']),
+    acpAvailable: _bool(j['acp_available']),
+  );
   final String name;
   final bool available;
   final String? path;
+
+  /// The profile's ACP command resolves on the host (`acp_available`,
+  /// daemons with feature `acp`): `run {mode: "acp"}` can start it.
+  final bool acpAvailable;
+}
+
+/// `info.features` entry of daemons that launch ACP sessions.
+const kFeatureAcp = 'acp';
+
+/// Launch modes (`run` `mode`, `SessionInfo.mode`).
+const kRunModeTerminal = 'terminal';
+const kRunModeAcp = 'acp';
+
+/// The ACP side of a session (`SessionInfo.acp`). Modes and commands are
+/// read but not offered yet: no op switches them.
+class AgentdAcpInfo {
+  const AgentdAcpInfo({this.agentName, this.agentTitle, this.agentVersion, this.sessionId, this.mode});
+  factory AgentdAcpInfo.fromJson(Json j) {
+    final agent = j['agent'] is Map ? _map(j['agent']) : const <String, dynamic>{};
+    return AgentdAcpInfo(
+      agentName: _strOrNull(agent['name']),
+      agentTitle: _strOrNull(agent['title']),
+      agentVersion: _strOrNull(agent['version']),
+      sessionId: _strOrNull(j['session_id']),
+      mode: _strOrNull(j['mode']),
+    );
+  }
+  final String? agentName;
+  final String? agentTitle;
+  final String? agentVersion;
+  final String? sessionId;
+  final String? mode;
 }
 
 /// Answer of `upload`: where the daemon wrote the file.
@@ -178,6 +215,8 @@ class AgentdSessionInfo {
     this.reported = false,
     this.tasks,
     this.team,
+    this.mode = '',
+    this.acp,
   });
 
   factory AgentdSessionInfo.fromJson(Json j) => AgentdSessionInfo(
@@ -207,7 +246,18 @@ class AgentdSessionInfo {
     reported: _bool(j['reported']),
     tasks: j['tasks'] is Map ? AgentdTaskSummary.fromJson(_map(j['tasks'])) : null,
     team: AgentdTeamJoin.fromSessionInfo(j['team'], _str(j['name'])),
+    mode: _str(j['mode']),
+    acp: j['acp'] is Map ? AgentdAcpInfo.fromJson(_map(j['acp'])) : null,
   );
+
+  /// Launch mode: [kRunModeAcp] for ACP sessions, empty for terminal ones.
+  final String mode;
+
+  /// ACP details (`SessionInfo.acp`), null for terminal sessions.
+  final AgentdAcpInfo? acp;
+
+  /// An ACP session: no terminal, chat only.
+  bool get isAcp => mode == kRunModeAcp;
 
   /// Team membership (`SessionInfo.team`, team channels), null when none.
   final AgentdTeamJoin? team;

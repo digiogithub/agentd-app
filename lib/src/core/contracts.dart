@@ -384,6 +384,7 @@ class AgentSession {
     this.pending,
     this.detail,
     this.team,
+    this.acp = false,
   });
 
   final String hostId;
@@ -402,6 +403,10 @@ class AgentSession {
 
   /// The session's team membership (agentd team channels), null when none.
   final TeamJoin? team;
+
+  /// An agentd ACP session (Agent Client Protocol over the agent's stdio):
+  /// no terminal, chat only.
+  final bool acp;
 
   String get key => '$hostId/${source.name}/$name';
 }
@@ -706,9 +711,27 @@ class ListDirException implements Exception {
   String toString() => 'ListDirException(${failure.name}, $path)';
 }
 
+/// How an agentd agent is launched: a PTY with screen reading, or the
+/// agent's ACP adapter (chat only).
+enum LaunchMode { terminal, acp }
+
 /// What a host's daemon says about launching (op `info`).
 class LaunchSupport {
-  const LaunchSupport({this.harnessBins, this.runShell = false});
+  const LaunchSupport({this.harnessBins, this.runShell = false, this.acp = false, this.acpBins});
+
+  /// The daemon launches ACP sessions (`info.features` "acp").
+  final bool acp;
+
+  /// Agent CLI name -> whether its ACP command resolves on the host
+  /// (`harness_bins[].acp_available`). Null when the daemon does not say.
+  final Map<String, bool>? acpBins;
+
+  /// Why [harness] cannot start in ACP mode, null when it can.
+  String? acpUnavailable(String harness) {
+    if (!acp) return 'El daemon de este host no lanza sesiones ACP';
+    if (acpBins?[harness] != true) return '$harness no tiene adaptador ACP en este host';
+    return null;
+  }
 
   /// Agent CLI name -> whether the daemon finds it, resolved like `run`
   /// (`info.harness_bins`). Null when the daemon does not report it.
@@ -758,7 +781,15 @@ abstract class SessionsRepository {
 
   /// [harness] [kShellHarness] (or empty) opens a terminal only: the user's
   /// login shell in the project directory.
-  Future<AgentSession> launch({required String hostId, required SessionSource where, required String project, required String harness, String? firstPrompt});
+  /// [mode] applies to agentd agent launches only (not a terminal).
+  Future<AgentSession> launch({
+    required String hostId,
+    required SessionSource where,
+    required String project,
+    required String harness,
+    String? firstPrompt,
+    LaunchMode mode = LaunchMode.terminal,
+  });
 
   /// Force-closes and deletes [s]: agentd = KILL, wait until exited, `rm`
   /// (an exited session only `rm`); zellij = kill + delete the session;

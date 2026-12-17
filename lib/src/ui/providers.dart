@@ -417,6 +417,7 @@ class AppSettings {
     this.lightScheme = LightScheme.standard,
     this.voiceHeadsetMic = true,
     this.terminalKeyBar = true,
+    this.launchMode = LaunchMode.terminal,
   });
 
   final bool notifyWaiting;
@@ -465,6 +466,10 @@ class AppSettings {
   /// The terminal view shows its key bar (hidden with its own button).
   final bool terminalKeyBar;
 
+  /// Nueva sesión starts agentd agents in this mode (terminal = screen
+  /// reading, acp = Agent Client Protocol, chat only) when the host can.
+  final LaunchMode launchMode;
+
   AppSettings copyWith({
     bool? notifyWaiting,
     bool? notifyTurnDone,
@@ -484,6 +489,7 @@ class AppSettings {
     LightScheme? lightScheme,
     bool? voiceHeadsetMic,
     bool? terminalKeyBar,
+    LaunchMode? launchMode,
   }) => AppSettings(
     notifyWaiting: notifyWaiting ?? this.notifyWaiting,
     notifyTurnDone: notifyTurnDone ?? this.notifyTurnDone,
@@ -503,8 +509,15 @@ class AppSettings {
     lightScheme: lightScheme ?? this.lightScheme,
     voiceHeadsetMic: voiceHeadsetMic ?? this.voiceHeadsetMic,
     terminalKeyBar: terminalKeyBar ?? this.terminalKeyBar,
+    launchMode: launchMode ?? this.launchMode,
   );
 }
+
+/// What each launch mode means (Nueva sesión, Ajustes).
+const kLaunchModeHints = {
+  LaunchMode.terminal: 'Terminal con lectura de pantalla: chat y terminal.',
+  LaunchMode.acp: 'Agent Client Protocol: el agente habla con agentd sin terminal; solo chat.',
+};
 
 const double kDefaultChatFontSize = 14.5;
 const double kMinChatFontSize = 11;
@@ -564,6 +577,7 @@ extension AppSettingsJson on AppSettings {
     'lightScheme': lightScheme.name,
     'voiceHeadsetMic': voiceHeadsetMic,
     'terminalKeyBar': terminalKeyBar,
+    'launchMode': launchMode.name,
   };
 }
 
@@ -602,6 +616,7 @@ AppSettings appSettingsFromJson(Object? json, {AppSettings fallback = const AppS
     lightScheme: LightScheme.values.where((x) => x.name == json['lightScheme']).firstOrNull ?? fallback.lightScheme,
     voiceHeadsetMic: b('voiceHeadsetMic', fallback.voiceHeadsetMic),
     terminalKeyBar: b('terminalKeyBar', fallback.terminalKeyBar),
+    launchMode: LaunchMode.values.where((x) => x.name == json['launchMode']).firstOrNull ?? fallback.launchMode,
   );
 }
 

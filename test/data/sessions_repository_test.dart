@@ -480,6 +480,93 @@ void main() {
     expect(l.harnessBins, isNull);
   });
 
+  group('ACP launch mode', () {
+    Map<String, Object?> info(List<String> features) => {
+      'host': 'h',
+      'version': '0.23.0',
+      'pid': 1,
+      'epoch': 'ep1',
+      'features': features,
+      'aliases': [
+        {'name': 'webapp', 'dir': '/home/u/src/webapp', 'source': 'file'},
+      ],
+      'harness_bins': [
+        {'name': 'claude', 'available': true, 'acp_available': true},
+        {'name': 'codex', 'available': true},
+      ],
+    };
+
+    test('launchSupport reads feature acp and acp_available', () async {
+      d.answer('info', info(['harness_bins', 'acp']));
+      final l = await repo.launchSupport('h');
+      expect(l.acp, isTrue);
+      expect(l.acpBins, {'claude': true, 'codex': false});
+      expect(l.acpUnavailable('claude'), isNull);
+      expect(l.acpUnavailable('codex'), contains('codex'));
+    });
+
+    test('without feature acp, acp_available is ignored and ACP is unavailable', () async {
+      d.answer('info', info(['harness_bins']));
+      final l = await repo.launchSupport('h');
+      expect(l.acp, isFalse);
+      expect(l.acpBins, isNull);
+      expect(l.acpUnavailable('claude'), isNotNull);
+    });
+
+    test('a daemon with feature acp gets the mode on every agent run, never on a shell', () async {
+      await until((l) => l.isNotEmpty);
+      d.answer('info', info(['harness_bins', 'acp']));
+      d.on('run', (c) {
+        final acp = c.args['mode'] == 'acp';
+        c.ok({
+          ...sessionInfoJson(name: '${c.args['harness']}@webapp', status: null, state: 'starting'),
+          if (acp) 'mode': 'acp',
+          if (acp) 'acp': {'agent': {'name': 'claude-agent-acp', 'version': '0.5.0'}, 'session_id': 's1'},
+        });
+      });
+
+      final s = await repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: 'claude', mode: LaunchMode.acp);
+      expect(d.lastArgs('run'), containsPair('mode', 'acp'));
+      expect(s.acp, isTrue);
+
+      final t = await repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: 'codex');
+      expect(d.lastArgs('run'), containsPair('mode', 'terminal'));
+      expect(t.acp, isFalse);
+
+      d.on('run', (c) => c.ok(sessionInfoJson(name: 'shell@webapp', status: null, state: 'starting')));
+      await repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: kShellHarness);
+      expect(d.lastArgs('run').containsKey('mode'), isFalse);
+    });
+
+    test('an older daemon gets no mode, and an ACP launch is refused before run', () async {
+      await until((l) => l.isNotEmpty);
+      d.answer('info', info(['harness_bins']));
+      d.on('run', (c) => c.ok(sessionInfoJson(name: 'claude@webapp', status: null, state: 'starting')));
+      await repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: 'claude');
+      expect(d.lastArgs('run').containsKey('mode'), isFalse);
+      final runs = d.requests.where((r) => r['op'] == 'run').length;
+      await expectLater(repo.launch(hostId: 'h', where: SessionSource.agentd, project: 'webapp', harness: 'claude', mode: LaunchMode.acp), throwsUnsupportedError);
+      expect(d.requests.where((r) => r['op'] == 'run').length, runs);
+    });
+
+    test('an ACP session in the subscribe snapshot is marked acp', () async {
+      d.on('subscribe', (c) {
+        bus = c;
+        c.ok({
+          'epoch': 'ep1',
+          'seq': 5,
+          'sessions': [
+            {...sessionInfoJson(name: 'claude@acp'), 'mode': 'acp', 'acp': {'session_id': 's9'}},
+            sessionInfoJson(name: 'codex@api'),
+          ],
+        });
+      });
+      final l = await until((l) => byName(l, 'claude@acp') != null);
+      expect(byName(l, 'claude@acp')!.acp, isTrue);
+      expect(byName(l, 'codex@api')!.acp, isFalse);
+    });
+  });
+
   test('terminate a running agentd session: KILL, wait until exited, rm', () async {
     final l = await until((l) => byName(l, 'codex@api') != null);
     var lsCalls = 0;

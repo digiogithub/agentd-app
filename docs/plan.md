@@ -548,6 +548,24 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
 - Not done: Assistant "send a message" by app name (needs App Actions / Play).
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.
 
+## ACP sessions (1.30.0, 2026-12-18)
+
+AGED-US-0085, José (2026-12-17, relayed by claude@agentd; go in #4538). Contract: agentd plan
+`docs/plans/agentd/plans/acp-sessions_plan.md`, wire `internal/proto/acp.go`.
+
+- Wire: `run` `mode` (`terminal` | `acp`) is sent only to daemons with feature `acp` (older ones reject unknown
+  fields), always explicit for agent launches there so a profile `run_mode` does not override the app; never for
+  `harness: shell`. An ACP launch on a daemon without the feature fails before `run`. `SessionInfo.mode`/`acp` and
+  `harness_bins[].acp_available` are parsed (`AgentdAcpInfo`; ACP modes and commands are not offered yet: no op
+  switches them).
+- Contracts: `LaunchMode`, `AgentSession.acp`, `LaunchSupport.acp`/`acpBins`/`acpUnavailable`,
+  `SessionsRepository.launch(mode:)`.
+- Setting `launchMode` (Ajustes > Modo de lanzamiento por defecto), per device, not synchronised (plan Q1).
+- UI: Nueva sesión `MODO` for agentd agent launches (not Solo terminal, not zellij/tmux/SSH); an ACP session is chat
+  only (no selector, no `TerminalTab`, `initialTab: terminal` opens the chat); `AcpTag` in `SessionRow`. Chat, view,
+  options (act choose) and Detener (act interrupt) need no change: the daemon serves them for ACP sessions.
+- Live check pending: claude@agentd reports when a daemon with feature `acp` is available.
+
 ## CarPlay (1.29.0, 2026-12-17)
 
 Full notes: `docs/carplay.md`.

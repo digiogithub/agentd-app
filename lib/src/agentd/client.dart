@@ -156,10 +156,12 @@ class AgentdClient {
     int? cols,
     int? rows,
     Map<String, String> labels = const {},
+    String? mode,
   }) async {
     final args = compactArgs(
       {
         'name': name ?? '',
+        'mode': mode,
         'target': target,
         'harness': harness,
         'cwd': cwd,

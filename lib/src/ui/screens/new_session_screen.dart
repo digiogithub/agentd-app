@@ -66,6 +66,10 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
   final _prompt = TextEditingController();
   bool _launching = false;
 
+  /// The Modo chosen on this screen; null follows the "Modo de lanzamiento
+  /// por defecto" setting.
+  LaunchMode? _mode;
+
   @override
   void initState() {
     super.initState();
@@ -186,7 +190,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     });
   }
 
-  Future<void> _launch(HostStatus host, String project, LaunchTarget target) async {
+  Future<void> _launch(HostStatus host, String project, LaunchTarget target, LaunchMode mode) async {
     setState(() => _launching = true);
     try {
       final s = await ref
@@ -197,6 +201,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
             project: project,
             harness: _terminal ? kShellHarness : _agent,
             firstPrompt: _terminal || _prompt.text.trim().isEmpty ? null : _prompt.text.trim(),
+            mode: mode,
           );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
@@ -235,6 +240,12 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
     projects.addAll(_extraProjects.where((p) => !projects.contains(p)));
     final project = _project ?? projects.firstOrNull;
     final installed = _terminal || _agentState(_agent, caps, target).launchable;
+    // Launch mode: agentd agent launches only. ACP needs the daemon's
+    // feature and the agent's ACP adapter on the host.
+    final modeApplies = !_terminal && target == LaunchTarget.agentd;
+    final acpReason = _support.acpUnavailable(_agent);
+    final wantedMode = _mode ?? ref.watch(settingsProvider.select((s) => s.launchMode));
+    final mode = modeApplies && wantedMode == LaunchMode.acp && acpReason == null ? LaunchMode.acp : LaunchMode.terminal;
 
     return Scaffold(
       body: SafeArea(
@@ -361,6 +372,28 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
                       ),
                     ),
                   ],
+                  if (modeApplies) ...[
+                    const SizedBox(height: 18),
+                    const SectionLabel('Modo'),
+                    const SizedBox(height: 8),
+                    SegmentedControl<LaunchMode>(
+                      radio: true,
+                      options: const [(LaunchMode.terminal, 'Terminal'), (LaunchMode.acp, 'ACP')],
+                      value: mode,
+                      enabled: (m) => m == LaunchMode.terminal || acpReason == null,
+                      onChanged: (m) => setState(() => _mode = m),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(kLaunchModeHints[mode]!, style: AppFonts.inter(size: 12, color: AppColors.muted, height: 1.4)),
+                    if (acpReason != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'ACP no disponible: $acpReason.',
+                        key: const ValueKey('acp-unavailable'),
+                        style: AppFonts.inter(size: 12, color: wantedMode == LaunchMode.acp ? AppColors.waiting : AppColors.muted, height: 1.4),
+                      ),
+                    ],
+                  ],
                   const SizedBox(height: 18),
                   Text('PRIMER MENSAJE (OPCIONAL)', style: AppText.sectionLabel),
                   const SizedBox(height: 6),
@@ -398,7 +431,7 @@ class _NewSessionScreenState extends ConsumerState<NewSessionScreen> {
                     fontSize: 15,
                     bold: true,
                     expand: true,
-                    onPressed: host == null || project == null || !installed || _launching ? null : () => _launch(host, project, target),
+                    onPressed: host == null || project == null || !installed || _launching ? null : () => _launch(host, project, target, mode),
                   ),
                 ],
               ),

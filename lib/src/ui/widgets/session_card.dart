@@ -216,7 +216,7 @@ class SessionRow extends StatelessWidget {
     return AppCard(
       onTap: onOpen,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      semanticLabel: '${sessionTitle(s)}: ${statusLabel(s.status)}',
+      semanticLabel: '${sessionTitle(s)}${s.acp ? ' (ACP)' : ''}: ${statusLabel(s.status)}',
       child: Row(
         children: [
           avatar,
@@ -225,7 +225,12 @@ class SessionRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(sessionTitle(s), style: AppText.cardTitle, overflow: TextOverflow.ellipsis),
+                Row(
+                  children: [
+                    Flexible(child: Text(sessionTitle(s), style: AppText.cardTitle, overflow: TextOverflow.ellipsis)),
+                    if (s.acp) ...[const SizedBox(width: 6), const AcpTag()],
+                  ],
+                ),
                 const SizedBox(height: 3),
                 Text(
                   sub,
@@ -241,6 +246,22 @@ class SessionRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Small "ACP" mark of an agentd ACP session (chat only, no terminal).
+class AcpTag extends StatelessWidget {
+  const AcpTag({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'sesión ACP',
+    excludeSemantics: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(color: AppColors.accentBg, borderRadius: BorderRadius.circular(5)),
+      child: Text('ACP', style: AppFonts.inter(size: 10.5, weight: FontWeight.w600, color: AppColors.accentLight)),
+    ),
+  );
 }
 
 /// Row of the selection mode (broadcast prompt): a checkbox instead of a

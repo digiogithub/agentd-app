@@ -259,6 +259,8 @@ class FakeSessionsRepository implements SessionsRepository {
       updatedAt: DateTime.now(),
       pending: clearPending ? null : cur.pending,
       detail: cur.detail,
+      team: cur.team,
+      acp: cur.acp,
     );
     _revisions[s.key] = (_revisions[s.key] ?? cur.pending?.revision ?? 1) + 1;
   }
@@ -347,8 +349,10 @@ class FakeSessionsRepository implements SessionsRepository {
     required String project,
     required String harness,
     String? firstPrompt,
+    LaunchMode mode = LaunchMode.terminal,
   }) async {
-    calls.add(FakeCall('launch', '$harness@$project', arg: {'host': hostId, 'where': where.name, 'firstPrompt': firstPrompt}));
+    final acp = where == SessionSource.agentd && mode == LaunchMode.acp;
+    calls.add(FakeCall('launch', '$harness@$project', arg: {'host': hostId, 'where': where.name, 'firstPrompt': firstPrompt, if (acp) 'mode': 'acp'}));
     final s = AgentSession(
       hostId: hostId,
       source: where,
@@ -363,6 +367,7 @@ class FakeSessionsRepository implements SessionsRepository {
       cwd: project.startsWith('/') ? project : '~/src/$project',
       turn: 0,
       updatedAt: DateTime.now(),
+      acp: acp,
     );
     _sessions[s.key] = s;
     _items[s.key] = [if (firstPrompt != null && firstPrompt.isNotEmpty) ChatItem(role: ChatRole.user, text: firstPrompt)];

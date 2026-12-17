@@ -73,6 +73,7 @@ AgentSession toAgentSession(AgentdSessionInfo s, {required String hostId, Pendin
     pending: pending,
     detail: s.title,
     team: s.team?.toContract(),
+    acp: s.isAcp,
   );
 }
 
@@ -223,6 +224,8 @@ SessionView toSessionView(AgentdView v, AgentSession base, {String? reportedKind
     updatedAt: base.updatedAt,
     pending: pending,
     detail: v.title ?? base.detail,
+    team: base.team,
+    acp: base.acp,
   );
   return SessionView(
     session: session,
@@ -643,6 +646,7 @@ AgentSession withStatus(AgentSession s, {AgentStatus? status, bool? attention, i
   pending: status == null || status == AgentStatus.waiting ? s.pending : null,
   detail: s.detail,
   team: s.team,
+  acp: s.acp,
 );
 
 // A CommonMark fence line (```go, ~~~).

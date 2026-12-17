@@ -60,6 +60,16 @@ bottom sends the text as a prompt to each picked agent at once.
   refused it stay selected, named with the cause, so you can retry. When all took it, the draft
   is cleared and the selection mode ends. Leaving the mode clears the selection.
 
+## ACP sessions (agentd 0.23+)
+
+Nueva sesión has a **Modo** for agents launched with agentd: **Terminal** (the PTY with screen reading, chat and
+terminal) or **ACP** (the agent's Agent Client Protocol adapter: no terminal, chat only). ACP is disabled, with the
+reason, when the host's daemon does not offer it (`info.features` "acp") or the agent has no ACP adapter there
+(`harness_bins[].acp_available`). The initial choice comes from Ajustes > **Modo de lanzamiento por defecto**
+(Terminal by default). An ACP session opens as chat only (no Chat/Terminal selector; links to the terminal open
+the chat); permission requests are the usual option buttons and Detener interrupts the turn. Lists mark these
+sessions `ACP`.
+
 ## Chat: select, copy, tool calls and code
 
 - Long-press any text of the chat (your prompts, the agent's answer, the output of a tool, code)

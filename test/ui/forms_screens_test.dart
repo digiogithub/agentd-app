@@ -14,7 +14,7 @@ void main() {
 
   group('new session', () {
     testWidgets('renders host, targets, agents and launches', (tester) async {
-      final f = await pumpUi(tester, const NewSessionScreen(), height: 1100);
+      final f = await pumpUi(tester, const NewSessionScreen(), height: 1300);
       expect(find.text('Nueva sesión'), findsOneWidget);
       expect(find.text('estudio'), findsOneWidget);
       expect(find.text('agentd 0.6.2 · SSH'), findsOneWidget);
