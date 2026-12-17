@@ -545,8 +545,20 @@ Added on 2026-11-25, version 1.10.0. Full notes: `docs/android-auto.md`.
   templated apps; "Unknown sources" covers only the notifications (2026-12-14, `docs/android-auto.md`).
 - A conversation's "Abrir" action carries an icon: the Car App Library requires one and threw (app
   closed in the car) whenever an agent was waiting (fixed in 1.26.1, 2026-12-15).
-- Not done: Assistant "send a message" by app name (needs App Actions / Play), CarPlay.
+- Not done: Assistant "send a message" by app name (needs App Actions / Play).
 - Tests: `test/car/` (matching, speech text, hub, bridge). Kotlin side checked by hand on the DHU.
+
+## CarPlay (1.29.0, 2026-12-17)
+
+Full notes: `docs/carplay.md`.
+
+- iOS CarPlay scene (communication category, `CPTemplateApplicationScene`) over the same headless
+  Dart engine body as Android Auto (`carMain`, channel `agentd/car`): Panel, agent (options, last
+  message, conclusion), last lines, Spanish text to speech. Swift draws only: `ios/Runner/CarPlay/`.
+- First iOS builds: Flutter 3.50.0 on mac-mini-de-digio (`~/development/flutter`), simulator build
+  and launch checked on iOS 27.2 (2026-12-17).
+- Not done: dictated replies and car notifications (SiriKit `INSendMessageIntent`), Apple's CarPlay
+  entitlement for device builds, keychain items readable while the iPhone is locked.
 
 
 ## Team channels (M1: device keys and signed statements)

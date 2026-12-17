@@ -174,6 +174,13 @@ the question or go to the agent as an instruction). Works with the app closed (i
 connection). The car Panel needs the Play build (internal testing): a sideloaded APK gets only the notifications in a real car, even with Android Auto's "Unknown sources". Details and
 a Desktop Head Unit test: `docs/android-auto.md`.
 
+## CarPlay
+
+The same car Panel on iOS (1.29.0): agents waiting for a decision, blocked tasks, the other agents;
+per agent its options (tap to answer), "Escuchar conclusión" and "Últimas líneas", read aloud. No
+dictated replies or car notifications yet (they need SiriKit). Needs Apple's CarPlay communication
+entitlement on a device; the Simulator works as is. Details: `docs/carplay.md`.
+
 ## Relay hosts
 
 1. On the host: `[relay] enabled = true` and `url = "wss://relay.example"` in

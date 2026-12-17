@@ -19,6 +19,7 @@ agentd-relay. Humans: see `README.md`. Architecture and decisions: `docs/plan.md
 | `lib/src/car/` | Android Auto: `CarHub` (snapshot, voice reply, conclusion), `CarBridge` (channel `agentd/car`, engine body), text helpers |
 | `android/app/src/main/kotlin/.../voice/` | voice mode native side: foreground service, media buttons, TTS to file + own player, SpeechRecognizer, SCO mic, launcher alias "agentd voz" |
 | `android/app/src/main/kotlin/.../car/` | Android Auto native side: headless `CarEngine`, car app service and screens, messaging notifications, push receiver |
+| `ios/Runner/CarPlay/` | CarPlay native side: headless `CarEngine` (`carMain`), scene delegate and templates, speaker (`docs/carplay.md`) |
 | `lib/src/team/` | team channels core, pure Dart: statements, ES256 keys and kids, roster chain, group ledger fold (`group_state.dart`), `DeviceKeyPort` (`device_key_channel.dart`: channel `agentd/devicekey`); vectors in `test/team/testdata/` |
 | `android/.../devicekey/`, `ios/Runner/DeviceKeyChannel.swift` | team device key native side: AndroidKeyStore (StrongBox/TEE), Secure Enclave; key operations only |
 | `lib/src/platform/` | platform bridges: FCM push, `agentd/background`, app lock (local_auth, `agentd/screen` screen-off events); the lock rules live in `ui/app_lock.dart` |
@@ -26,7 +27,7 @@ agentd-relay. Humans: see `README.md`. Architecture and decisions: `docs/plan.md
 | `lib/src/ui/` | theme, providers, screens, widgets, `fakes/` (sample data of the mockups) |
 | `test/` | mirrors `lib/src/`; `test/agentd/fake_daemon.dart` is the fake daemon |
 | `scripts/release.sh` | build, check and publish the GitHub Release of a tag |
-| `docs/` | `plan.md` (architecture, per-feature notes), `signing.md`, `push.md` (FCM, Firebase config), `android-auto.md`, `voice-mode.md` |
+| `docs/` | `plan.md` (architecture, per-feature notes), `signing.md`, `push.md` (FCM, Firebase config), `android-auto.md`, `carplay.md`, `voice-mode.md` |
 
 ## Commands
 
@@ -77,8 +78,9 @@ is outward-facing: only with José's direct OK.
 ## Do not
 
 - Put logic in the Kotlin voice classes: commands, routing and confirmations live in `lib/src/voice/`.
-- Put logic in the Kotlin car screens: decisions (option matching, routing a reply) live in
-  `lib/src/car/` where they are tested; Kotlin only draws the snapshot and forwards calls.
+- Put logic in the Kotlin car screens or the Swift CarPlay templates: decisions (option matching,
+  routing a reply) live in `lib/src/car/` where they are tested; native code only draws the
+  snapshot and forwards calls.
 
 - Run real agent CLIs (claude, codex, pando...) or installers in tests.
 - Log keys, passwords, invite codes or prompt text.

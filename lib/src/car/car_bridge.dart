@@ -1,6 +1,6 @@
-// The Dart side of the Android Auto client. Android runs it in its own
+// The Dart side of the Android Auto and CarPlay clients. Android runs it in its own
 // headless Flutter engine (`CarEngine.kt`, entry point `carMain` of
-// `main.dart`), so the car
+// `main.dart`), iOS in `ios/Runner/CarPlay/CarEngine.swift`, so the car
 // works while the phone is locked and the app closed: that engine has its own
 // repositories and connections, separate from the app's. The hands-free voice
 // mode (`voice/voice_bridge.dart`, channel `agentd/voice`) runs on the same

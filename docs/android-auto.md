@@ -1,6 +1,6 @@
 # Android Auto
 
-Added on 2026-11-25, version 1.10.0; data-only pushes 1.11.0 (needs the agentd Android data mode). Android only (iOS CarPlay is not done).
+Added on 2026-11-25, version 1.10.0; data-only pushes 1.11.0 (needs the agentd Android data mode). Android; the iOS CarPlay counterpart is in `docs/carplay.md`.
 
 ## What the driver gets
 
