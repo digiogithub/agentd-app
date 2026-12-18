@@ -37,8 +37,33 @@ commit. It builds the split APKs signed with the upload key (`android/key.proper
 notes from the commits since the previous tag) and publishes them as the latest GitHub Release.
 The agentd website links the latest GitHub Release automatically, so keep the asset names.
 It also writes the Google Play bundle `agentd-app-<version>-<5000+build>.aab` (versionCode above the
-APKs), not attached to GitHub: upload it to the Play internal testing track in Play Console.
+APKs), not attached to GitHub: upload it to the Play internal testing track with
+`scripts/play-upload.sh` (below) or by hand in Play Console.
 `scripts/release.sh --dry-run` builds and checks without publishing.
+
+### Play upload without the browser
+
+`scripts/play-upload.sh [--dry-run] [--track internal] [--notes FILE] [vX.Y.Z | FILE.aab]` uploads
+`dist/release-<version>/agentd-app-<version>-<code>.aab` with the Android Publisher API v3 (bash,
+curl, openssl, jq): opens an edit, uploads the bundle (resumable), sets a `completed` release named
+`<code> (<version>)` on the track (default `internal`) with en-US notes from the `feat`/`fix`
+commits since the previous tag (500 characters max; `--notes` replaces them) and commits the edit.
+`--dry-run` validates the edit and deletes it: nothing reaches testers. The version defaults to the
+tag on HEAD. Publishing is outward-facing: run it only with José's OK.
+
+It authenticates as a Google service account. One-time setup (Play Console admin):
+
+1. Google Cloud console: pick or create a project, enable **Google Play Android Developer API**.
+2. IAM > Service accounts: create one (e.g. `agentd-app-play`, no project roles), then Keys > Add key >
+   JSON, and download it.
+3. Play Console (DIGIO account) > Users and permissions > Invite new users: the service account
+   email; App permissions: `es.digio.agentd` with "Release to testing tracks" (add "Release to
+   production" only if it should ever publish there). Send the invite; no acceptance is needed.
+4. Store the key outside the repository, readable only by you:
+   `install -m 600 -D ~/Downloads/<key>.json ~/.config/agentd-app/play-service-account.json`
+   (or point `PLAY_SERVICE_ACCOUNT_JSON` at it). The script refuses a key that is not 0600/0400 or
+   that lives inside the repository, and never prints the key or the token.
+5. Check with `scripts/play-upload.sh --dry-run vX.Y.Z` (the bundle must have a new versionCode).
 
 iOS (App Store): on the Mac, `flutter build ipa --release --export-options-plist=ios/ExportOptions.plist`
 from the tagged commit writes `build/ios/ipa/agentd_app.ipa` (bundle id `es.digio.agentd`, DIGIO team

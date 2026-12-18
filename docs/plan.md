@@ -830,3 +830,19 @@ agentd 0.22.0 was out.
   leave and dissolve groups; a session joins `ops` and leaves it keeping `#general`; board by group
   and the admin-only team scope; the raw ledger folds in Dart to the daemon's `team_groups`). Passed
   against agentd 5756666 (groups snapshot 2) on 2026-12-03, with the ask and M3 live tests.
+
+## Play upload script (2026-12-18)
+
+- `scripts/play-upload.sh` replaces the browser drag and drop of the Play bundle: Android Publisher
+  API v3 edits (insert, `bundles.upload` resumable, `tracks.update`, `commit`; `--dry-run` uses
+  `validate` + `delete`). Any failure deletes the open edit.
+- Chosen over fastlane supply (Ruby and gems on every release machine) and gradle-play-publisher
+  (changes the Gradle build, runs inside the build): bash, curl, openssl and jq are already needed
+  or present. The service account JWT is signed with `openssl dgst -sha256 -sign`; the private key
+  reaches openssl through a pipe and the token reaches curl through a config on a pipe, so neither
+  lands on disk or in argv.
+- Release name `<code> (<version>)`, status `completed`, en-US notes from `feat`/`fix` subjects
+  (Play limit 500 characters). The versionCode Play reads from the bundle must match the file name.
+- Checked offline against a fake Play API (`PLAY_API_BASE`, fake key with a local `token_uri`):
+  dry run, commit, JWT signature verified with the public key, 0644 key refused. Not yet run
+  against Play: needs the service account (README "Play upload without the browser").

@@ -116,4 +116,4 @@ fi
 gh release create "$tag" --title "agentd-app $version" --notes-file "$notes" --latest \
   "$out"/agentd-app-"$version"-*.apk "$out/SHA256SUMS"
 echo "release: published $tag"
-echo "release: Play bundle for internal testing (upload by hand in Play Console): $aab"
+echo "release: Play bundle for internal testing: $aab (scripts/play-upload.sh $tag, or by hand in Play Console)"
