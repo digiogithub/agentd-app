@@ -564,7 +564,9 @@ AGED-US-0085, José (2026-12-17, relayed by claude@agentd; go in #4538). Contrac
 - UI: Nueva sesión `MODO` for agentd agent launches (not Solo terminal, not zellij/tmux/SSH); an ACP session is chat
   only (no selector, no `TerminalTab`, `initialTab: terminal` opens the chat); `AcpTag` in `SessionRow`. Chat, view,
   options (act choose) and Detener (act interrupt) need no change: the daemon serves them for ACP sessions.
-- Live check pending: claude@agentd reports when a daemon with feature `acp` is available.
+- Live check (2026-12-18): `test/agentd/live_acp_test.dart` against a throwaway agentd v0.23.0 daemon whose `claude`
+  profile runs agentd's fakeacp (never a real agent): launch in ACP mode, listed acp, chat, permission answered
+  with act choose, interrupt mid-turn, attach refused, terminate. Passed.
 
 ## CarPlay (1.29.0, 2026-12-17)
 
