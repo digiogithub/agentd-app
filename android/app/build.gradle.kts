@@ -79,4 +79,6 @@ dependencies {
     // AppCompat themes: local_auth's biometric dialog crashes on Android 7-8
     // without them (MainActivity is a FlutterFragmentActivity for it).
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // Step-up approval key: BiometricPrompt with a CryptoObject.
+    implementation("androidx.biometric:biometric:1.1.0")
 }

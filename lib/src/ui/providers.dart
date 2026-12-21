@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/contracts.dart';
+import '../stepup/approval_key.dart';
 import 'fakes/fake_app_lock_repository.dart';
 import 'fakes/fake_repositories.dart';
 import 'fakes/fake_team_repository.dart';
@@ -267,6 +268,10 @@ final qrScannerProvider = Provider<Future<String?> Function(BuildContext context
 /// The scanner of a team invite (`agentd://team?...`), used like
 /// [qrScannerProvider].
 final teamQrScannerProvider = Provider<Future<String?> Function(BuildContext context)>((ref) => QrScanScreen.openTeam);
+
+/// Step-up approval key (alchemai-sentinel): the platform keystore in
+/// main.dart, an in-memory software key in tests and on the fakes.
+final approvalKeyProvider = Provider<ApprovalKeyPort>((ref) => SoftwareApprovalKey());
 
 /// Push notifications (FCM in main.dart; nothing in tests and on the fakes).
 final pushMessagingProvider = Provider<PushMessaging>((ref) => const NoopPushMessaging());

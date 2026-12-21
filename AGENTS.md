@@ -22,6 +22,7 @@ agentd-relay. Humans: see `README.md`. Architecture and decisions: `docs/plan.md
 | `ios/Runner/CarPlay/` | CarPlay native side: headless `CarEngine` (`carMain`), scene delegate and templates, speaker (`docs/carplay.md`) |
 | `lib/src/team/` | team channels core, pure Dart: statements, ES256 keys and kids, roster chain, group ledger fold (`group_state.dart`), `DeviceKeyPort` (`device_key_channel.dart`: channel `agentd/devicekey`); vectors in `test/team/testdata/` |
 | `android/.../devicekey/`, `ios/Runner/DeviceKeyChannel.swift` | team device key native side: AndroidKeyStore (StrongBox/TEE), Secure Enclave; key operations only |
+| `lib/src/stepup/`, `android/.../devicekey/ApprovalKeyChannel.kt` | alchemai-sentinel step-up v2: strict verify of broker requests, approval envelopes, the biometric-bound approval key (channel `agentd/approvalkey`); vectors in `test/stepup/testdata/` (`docs/approval-key.md`) |
 | `lib/src/platform/` | platform bridges: FCM push, `agentd/background`, app lock (local_auth, `agentd/screen` screen-off events); the lock rules live in `ui/app_lock.dart` |
 | `lib/src/data/` | real repositories (`AppData.create`): hosts, sessions, mail, board (with backlog notes), devices |
 | `lib/src/ui/` | theme, providers, screens, widgets, `fakes/` (sample data of the mockups) |
@@ -93,6 +94,8 @@ the CarPlay entitlement to Release until Apple grants it (`docs/carplay.md`).
 - Log keys, passwords, invite codes or prompt text.
 - Add desktop targets (the desktop client is a separate program in the agentd repository).
 - Edit the agentd repository from here: ask its agent for daemon changes.
+- Sign a re-encoded step-up request, reuse the team device key for approvals, accept a software
+  approval key, or show the debug approval screen outside `kDebugMode` (`docs/approval-key.md`).
 - Commit `android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`,
   `lib/firebase_options.dart` or any Firebase/FCM key; log the FCM token. Firebase is only
   `firebase_core` + `firebase_messaging` for push (`docs/push.md`); tests use `NoopPushMessaging`.

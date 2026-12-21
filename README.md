@@ -278,6 +278,16 @@ The extension sent comes from the image's bytes (PNG, JPEG, GIF, WebP), not its 
 scales pictures to 2048 px and may re-encode a screenshot `.png` as JPEG, which the daemon refuses
 when the extension does not match. HEIC and other formats are refused when picked, with the reason.
 
+## Step-up approval key (alchemai-sentinel, debug only)
+
+A second hardware key, separate from the team device key, that signs only after a strong biometric
+check for each signature (Android Keystore, StrongBox or TEE, invalidated when fingerprints change;
+software keys refused). With it the phone approves alchemai-sentinel step-up requests: it verifies
+the broker's signature over the bytes it received, parses them strictly and signs the same bytes.
+For now only a debug build shows Ajustes > Depuración > **Clave de aprobación** to create the
+key and approve a sample or pasted request; iOS is not done yet. Details, errors and the push
+latency measurement plan: `docs/approval-key.md`.
+
 ## Paired devices
 
 Ajustes > **Dispositivos** lists the connected hosts that run agentd; each one opens the devices

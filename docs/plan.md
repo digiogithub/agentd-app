@@ -846,3 +846,21 @@ agentd 0.22.0 was out.
 - Checked offline against a fake Play API (`PLAY_API_BASE`, fake key with a local `token_uri`):
   dry run, commit, JWT signature verified with the public key, 0644 key refused. Not yet run
   against Play: needs the service account (README "Play upload without the browser").
+
+## Step-up approval key (1.31.0, 2026-12-21, SEN-US-0088)
+
+- alchemai-sentinel B0: a second ES256 key, biometric per signature, for broker approvals (ADR-010 of
+  that repository). The team device key is untouched. Android only; iOS answers `unsupported`.
+- `lib/src/stepup/stepup.dart` verifies the broker envelope over the received bytes, parses strictly,
+  checks canonical form with a Dart copy of Go's JSON encoder (escapes checked against the shared
+  `escapes` vector) and builds approve/deny envelopes; `approval_key.dart` is the port, the channel
+  client and a software key for tests.
+- Debug-only screen behind `kDebugMode` (release `libapp.so` checked for its strings: none).
+- Tests: the 8 shared vectors (4 accept with broker and approval signatures, 4 reject), changed byte,
+  changed signature, purpose separation, wrong key, expiry boundary, envelope errors, unknown
+  field/kind/effect/version, non-canonical forms, NUL, invalid UTF-8, kind rules, size; channel error
+  mapping; debug screen flows.
+- Not verified on a real phone: per-use auth with signing, StrongBox with per-use keys, invalidation
+  after a new enrolment, prompt texts. Push latency (SEN-US-0089): plan in `docs/approval-key.md`,
+  not run.
+

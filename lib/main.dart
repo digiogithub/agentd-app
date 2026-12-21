@@ -10,6 +10,7 @@ import 'src/data/data.dart';
 import 'src/platform/app_lock_platform.dart';
 import 'src/platform/background.dart';
 import 'src/platform/push.dart';
+import 'src/stepup/approval_key.dart';
 import 'src/ui/app.dart';
 import 'src/ui/providers.dart';
 
@@ -62,6 +63,7 @@ Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? setti
       teamRepositoryProvider.overrideWithValue(data.team),
       pushRepositoryProvider.overrideWithValue(data.push),
       if (Platform.isAndroid || Platform.isIOS) pushMessagingProvider.overrideWithValue(FirebasePushMessaging()),
+      if (Platform.isAndroid || Platform.isIOS) approvalKeyProvider.overrideWithValue(ChannelApprovalKey()),
       provisionServiceProvider.overrideWithValue(data.provision),
       hostKeyPromptsProvider.overrideWithValue(data.hostKeyPrompts),
       if (Platform.isAndroid) backgroundBridgeProvider.overrideWithValue(MethodChannelBackgroundBridge()),

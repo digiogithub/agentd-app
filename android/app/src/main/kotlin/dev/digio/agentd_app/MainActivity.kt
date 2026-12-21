@@ -15,6 +15,7 @@ import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.Observer
 import dev.digio.agentd_app.car.CarEngine
 import dev.digio.agentd_app.car.CarNotifications
+import dev.digio.agentd_app.devicekey.ApprovalKeyChannel
 import dev.digio.agentd_app.devicekey.DeviceKeyChannel
 import dev.digio.agentd_app.voice.VoiceAudio
 import dev.digio.agentd_app.voice.VoiceService
@@ -130,6 +131,8 @@ class MainActivity : FlutterFragmentActivity() {
         })
         // Team device key (`agentd/devicekey`): key operations only.
         DeviceKeyChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // Step-up approval key (`agentd/approvalkey`): biometric per signature.
+        ApprovalKeyChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         car = CarConnection(this).also { it.type.observeForever(carObserver) }
         ConnectionService.onDisconnect = { runOnUiThread { channel?.invokeMethod("disconnect", null) } }
         intent?.getStringExtra(EXTRA_SESSION)?.let { s -> ch.invokeMethod("open", s) }

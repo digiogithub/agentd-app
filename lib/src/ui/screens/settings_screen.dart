@@ -1,6 +1,7 @@
 // Settings: notifications, muted sessions, security, paired devices,
 // appearance, voice mode.
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,7 @@ import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import '../widgets/dictation/dictation_providers.dart';
 import 'app_lock_settings_screen.dart';
+import 'debug_approval_screen.dart';
 import 'devices_screen.dart';
 import 'team_link_screen.dart';
 import 'team_screen.dart';
@@ -415,6 +417,23 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(batterySaverHelp(s.batterySaver), key: const ValueKey('battery-saver-help'), style: AppText.caption),
+                // Debug builds only: tree-shaken out of release (SEN-US-0088).
+                if (kDebugMode) ...[
+                  const SizedBox(height: 18),
+                  const SectionLabel('Depuración'),
+                  const SizedBox(height: 8),
+                  group([
+                    KeyedSubtree(
+                      key: const ValueKey('debug-approval-row'),
+                      child: link(
+                        'Clave de aprobación',
+                        'step-up',
+                        () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DebugApprovalScreen())),
+                        divider: false,
+                      ),
+                    ),
+                  ]),
+                ],
                 const SizedBox(height: 18),
                 Center(
                   child: Text(
