@@ -79,6 +79,20 @@ void main() {
     await tap(t, 'enrol-match');
   });
 
+  testWidgets('an unreachable host is tried again', (t) async {
+    final (fakes, _, _) = await pump(t, const EnrolScreen(), scanned: plain['uri'] as String);
+    await tap(t, 'enrol-scan');
+    fakes.board.approvalError = const ApprovalException(ApprovalFailure.unavailable);
+    await tap(t, 'enrol-create');
+    expect(find.byKey(const Key('enrol-compare')), findsNothing);
+    fakes.board.approvalError = null;
+    await t.pump(const Duration(seconds: 4));
+    await settle(t, frames: 10);
+    expect(fakes.board.calls.where((c) => c.method == 'answerApproval').length, greaterThanOrEqualTo(1));
+    expect(find.byKey(const Key('enrol-compare')), findsOneWidget);
+    await tap(t, 'enrol-match');
+  });
+
   testWidgets('leaving before confirming deletes the new key', (t) async {
     final (_, pins, keys) = await pump(t, const EnrolScreen(), scanned: plain['uri'] as String);
     await tap(t, 'enrol-scan');

@@ -145,7 +145,11 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
     });
     try {
       final p = await _enrolment.prepare(qr, name: name);
-      if (!mounted) return;
+      if (!mounted) {
+        // Left during the prompt: the new key goes.
+        await _enrolment.discard(p);
+        return;
+      }
       setState(() {
         _qr = null;
         _prepared = p;
@@ -189,8 +193,15 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
       }
       final c = await findCourier(repo, boards, p.id, skip: _answered);
       if (c == null || !mounted) return;
-      _answered.add('${c.hostId}/${c.id}');
-      await repo.answerApproval(c.hostId, c.id, p.answer);
+      final key = '${c.hostId}/${c.id}';
+      _answered.add(key);
+      try {
+        await repo.answerApproval(c.hostId, c.id, p.answer);
+      } on ApprovalException catch (e) {
+        // Unreachable host: try this courier again on the next poll.
+        if (e.failure == ApprovalFailure.unavailable) _answered.remove(key);
+        rethrow;
+      }
       if (!mounted) return;
       setState(() {
         _deliveredTo = ref.read(hostNamesProvider)[c.hostId] ?? c.hostId;
