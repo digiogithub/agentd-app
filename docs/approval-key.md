@@ -107,16 +107,21 @@ same flow, restricted to a QR with that id; **Rechazar el alta** answers
 1. Scan or paste `agentd://sentinel?v=2&h&k&i&c` (strict: one of each, id 24 hex, P-256 broker
    SPKI, 32-byte code). The host and broker key come only from the QR.
 2. Name the phone (1 to 64 printable Latin-1 characters, no space at the ends). **Crear clave y
-   firmar** makes a NEW key in the slot of that broker's kid (alias `agentd_stepup_<kid>`; any
-   earlier key of that broker is replaced) with `setAttestationChallenge(SHA-256(code))`, then
-   signs the enrolment text with one biometric prompt. The MAC is HMAC-SHA256(raw code, text); the
-   code is wiped right after, also on failure (scan again then).
+   firmar** makes a NEW key in a slot of its own, `<broker kid>-<suffix>` (alias
+   `agentd_stepup_<slot>`), with `setAttestationChallenge(SHA-256(code))`, then signs the
+   enrolment text with one biometric prompt. A working key of an earlier enrolment of the same
+   broker keeps working until the new one is confirmed. The MAC is HMAC-SHA256(raw code, text);
+   the code is wiped right after, also on failure (scan again then). A cancelled prompt deletes
+   the new key.
 3. The answer (all eight fields, chain leaf first) goes as `approval_answer` to the newest pending
-   courier with that id on any connected host, polled every 3 s; or **Copiar respuesta** for
-   `sentinel device courier <id> --answer-from`.
+   courier with that id on any connected host, polled every 3 s, and again to every newer courier
+   while the comparison code is on screen (the courier asks up to 5 times, and another process of
+   the agents' user may open one first). **Copiar respuesta** (for
+   `sentinel device courier <id> --answer-from`) stays next to the code.
 4. "Delivered" is not "enrolled": the screen shows the comparison code (16 hex in groups of four)
-   and whether a chain was sent. **Coincide** pins the broker (slot = its kid); **No coincide**
-   deletes the key and pins nothing.
+   and whether a chain was sent. **Coincide** pins the broker with the new key and deletes the
+   old one; **No coincide**, or leaving the screen before answering, deletes the new key and
+   leaves any earlier enrolment as it was.
 
 Shared vectors: `test/stepup/testdata/enroll-vectors.json` (the app side of the accepted cases:
 QR, text, MAC, comparison code, challenge, answer).

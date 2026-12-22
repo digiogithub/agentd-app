@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'approval_key.dart';
 import 'broker_pins.dart';
 import 'enrol.dart';
+import 'stepup.dart' show displayText;
 
 /// An answer ready to send, and what the screen shows next to it.
 class PreparedEnrolment {
@@ -16,6 +17,7 @@ class PreparedEnrolment {
     required this.host,
     required this.brokerSpki,
     required this.brokerKid,
+    required this.slot,
     required this.deviceKid,
     required this.answer,
     required this.comparison,
@@ -28,6 +30,10 @@ class PreparedEnrolment {
   final String host;
   final Uint8List brokerSpki;
   final String brokerKid;
+
+  /// The key slot made for this enrolment: `<kid>-<suffix>`, beside any
+  /// working key of the same broker until the user confirms.
+  final String slot;
   final String deviceKid;
 
   /// The JSON to deliver (not secret: the broker trusts no courier).
@@ -50,24 +56,32 @@ class Enrolment {
   final BrokerPins pins;
   final DateTime Function() _clock;
 
-  /// Makes a new key for the QR's broker (replacing any earlier one of that
-  /// broker), signs the enrolment text with one prompt and builds the answer.
+  /// Makes a new key for the QR's broker in a slot of its own (an earlier
+  /// key of that broker keeps working until [confirm]), signs the enrolment
+  /// text with one prompt and builds the answer.
   /// The code is wiped before returning, also on failure. Throws
   /// [ApprovalKeyException] or [EnrolException].
   Future<PreparedEnrolment> prepare(EnrolQr qr, {required String name}) async {
     try {
       if (!validDeviceName(name)) throw const EnrolException('name', 'not a valid device name');
-      final slot = qr.brokerKid;
+      final slot = '${qr.brokerKid}-${_clock().microsecondsSinceEpoch.toRadixString(36)}';
       final key = await keys.create(slot: slot, challenge: qr.challenge);
       final text = enrolText(qr.id, qr.brokerSpki, key.spki);
       final mac = enrolMac(qr.code, text);
       qr.wipe();
-      final sig = await keys.sign(text, title: 'Dar de alta en ${qr.host}', subtitle: 'Firma la clave de aprobación de este teléfono', slot: slot);
+      final Uint8List sig;
+      try {
+        sig = await keys.sign(text, title: 'Dar de alta en ${displayText(qr.host)}', subtitle: 'Firma la clave de aprobación de este teléfono', slot: slot);
+      } catch (_) {
+        await keys.delete(slot: slot);
+        rethrow;
+      }
       return PreparedEnrolment(
         id: qr.id,
         host: qr.host,
         brokerSpki: qr.brokerSpki,
-        brokerKid: slot,
+        brokerKid: qr.brokerKid,
+        slot: slot,
         deviceKid: key.kid,
         answer: enrolAnswer(id: qr.id, deviceSpki: key.spki, name: name, mac: mac, sig: sig, attestation: key.chain),
         comparison: comparisonCode(text),
@@ -79,22 +93,26 @@ class Enrolment {
     }
   }
 
-  /// The user saw the same comparison code on the computer: trust the broker.
+  /// The user saw the same comparison code on the computer: trust the broker
+  /// with the new key; the key of an earlier enrolment of it goes.
   Future<PinnedBroker> confirm(PreparedEnrolment p) async {
+    final old = await pins.byKid(p.brokerKid);
     final pin = PinnedBroker.fromSpki(
       p.brokerSpki,
       host: p.host,
       pinnedAt: _clock(),
+      slot: p.slot,
       deviceKid: p.deviceKid,
       attested: p.chainLength > 0,
     );
     await pins.pin(pin);
+    if (old != null && old.keySlot.isNotEmpty && old.keySlot != p.slot) await keys.delete(slot: old.keySlot);
     return pin;
   }
 
-  /// The codes differ or the user gave up: the key made for it goes, and the
-  /// broker is not pinned.
-  Future<void> discard(PreparedEnrolment p) => keys.delete(slot: p.brokerKid);
+  /// The codes differ or the user gave up: the key made for it goes, the
+  /// broker is not pinned and an earlier enrolment of it stays as it was.
+  Future<void> discard(PreparedEnrolment p) => keys.delete(slot: p.slot);
 
   /// Forgets a broker: its pin and its approval key.
   Future<void> forget(PinnedBroker b) async {

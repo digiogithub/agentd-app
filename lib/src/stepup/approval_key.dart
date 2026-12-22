@@ -83,8 +83,9 @@ class ApprovalKeyException implements Exception {
 }
 
 /// The approval key.
-/// One key per enrolled broker: [slot] is the broker's kid ("" is the debug
-/// screen's key).
+/// One key per enrolled broker: [slot] is the broker's kid, optionally with
+/// a `-<suffix>` (a re-enrolment makes its key beside the working one); ""
+/// is the debug screen's key.
 abstract class ApprovalKeyPort {
   /// The key, or null when there is none.
   Future<ApprovalKeyInfo?> current({String slot = ''});

@@ -64,13 +64,41 @@ void main() {
     expect(find.byKey(const Key('enrol-done')), findsOneWidget);
   });
 
+  testWidgets('a courier that asks again gets the answer again while the code is on screen', (t) async {
+    final (fakes, _, _) = await pump(t, const EnrolScreen(), scanned: plain['uri'] as String);
+    await tap(t, 'enrol-scan');
+    await tap(t, 'enrol-create');
+    expect(find.byKey(const Key('enrol-compare')), findsOneWidget);
+    fakes.board.approvalEnvelopes['estudio/$id.0000bbbb'] = jsonEncode({'v': 2, 'enroll': id});
+    fakes.board.set(HostBoard(hostId: 'estudio', approvals: [PendingApproval(hostId: 'estudio', id: '$id.0000bbbb', requester: 'human:jose', createdAt: DateTime.utc(2026, 12, 22, 0, 1))]));
+    await t.pump(const Duration(seconds: 4));
+    await settle(t, frames: 10);
+    final answered = fakes.board.calls.where((c) => c.method == 'answerApproval').map((c) => c.session).toList();
+    expect(answered, ['$id.0000aaaa', '$id.0000bbbb']);
+    expect(find.byKey(const Key('enrol-copy')), findsOneWidget, reason: 'copy stays next to the code');
+    await tap(t, 'enrol-match');
+  });
+
+  testWidgets('leaving before confirming deletes the new key', (t) async {
+    final (_, pins, keys) = await pump(t, const EnrolScreen(), scanned: plain['uri'] as String);
+    await tap(t, 'enrol-scan');
+    await tap(t, 'enrol-create');
+    expect(keys.lastSlot, isNotNull);
+    final slot = keys.lastSlot!;
+    expect(await keys.current(slot: slot), isNotNull);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    expect(await keys.current(slot: slot), isNull);
+    expect(await pins.list(), isEmpty);
+  });
+
   testWidgets('no match: nothing pinned, the key goes', (t) async {
     final (_, pins, keys) = await pump(t, const EnrolScreen(), scanned: plain['uri'] as String);
     await tap(t, 'enrol-scan');
     await tap(t, 'enrol-create');
     await tap(t, 'enrol-mismatch');
     expect(await pins.list(), isEmpty);
-    expect(await keys.current(slot: plain['broker_kid'] as String), isNull);
+    expect(await keys.current(slot: keys.lastSlot!), isNull);
     expect(find.byKey(const Key('enrol-error')), findsOneWidget);
   });
 

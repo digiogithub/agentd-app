@@ -34,8 +34,8 @@ import java.util.concurrent.Executors
  * operations; the kid, request checks and every decision live in Dart
  * (lib/src/stepup/).
  *
- * One key per enrolled broker: every method takes `slot` (the broker's kid;
- * "" is the debug screen's key) and uses its own alias.
+ * One key per enrolled broker: every method takes `slot` (the broker's kid,
+ * optionally `-<suffix>`; "" is the debug screen's key) and uses its own alias.
  *
  * Dart -> Android:
  *  - current {slot} -> null | {spki: bytes, level: strongbox|tee}
@@ -53,7 +53,9 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
     companion object {
         const val NAME = "agentd/approvalkey"
         private const val ALIAS = "agentd_stepup_approval_key_v1"
-        private val SLOT = Regex("^k[a-z2-7]{16}$")
+        // A broker kid, optionally with a suffix: a new key is made beside
+        // the working one and replaces it only when the enrolment is confirmed.
+        private val SLOT = Regex("^k[a-z2-7]{16}(-[a-z0-9]{1,13})?$")
         private const val STORE = "AndroidKeyStore"
     }
 

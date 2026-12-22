@@ -31,10 +31,11 @@ import '../widgets/common.dart';
 /// The newest pending courier approval for enrolment [id] among [boards];
 /// null when none is pending (yet). Envelopes that are not couriers, or are
 /// malformed ones, are skipped.
-Future<PendingApproval?> findCourier(BoardRepository repo, Iterable<HostBoard> boards, String id) async {
+Future<PendingApproval?> findCourier(BoardRepository repo, Iterable<HostBoard> boards, String id, {Set<String> skip = const {}}) async {
   PendingApproval? best;
   for (final b in boards) {
     for (final a in b.approvals) {
+      if (skip.contains('${b.hostId}/${a.id}')) continue;
       try {
         if (courierEnrolId(await repo.approvalEnvelope(b.hostId, a.id)) != id) continue;
       } on ApprovalException {
@@ -75,16 +76,34 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
   /// Where the answer went: `host · approval` once delivered.
   String? _deliveredTo;
 
+  /// The user answered "Coincide" (the new key is in use) or the key is
+  /// already gone.
+  bool _settled = false;
+
+  /// Courier approvals already answered: a courier that asks again opens a
+  /// new one, which gets the same answer.
+  final Set<String> _answered = {};
+
   @override
   void dispose() {
     _poll?.cancel();
     _qr?.wipe();
+    // Left before confirming: the key made for this enrolment goes.
+    final p = _prepared;
+    if (p != null && !_settled) unawaited(_enrolment.discard(p));
     _paste.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  Enrolment get _enrolment => Enrolment(keys: ref.read(approvalKeyProvider), pins: ref.read(brokerPinsProvider), clock: ref.read(stepUpClockProvider));
+  /// Made once: [dispose] cannot read providers any more.
+  late final Enrolment _enrolment = Enrolment(keys: ref.read(approvalKeyProvider), pins: ref.read(brokerPinsProvider), clock: ref.read(stepUpClockProvider));
+
+  @override
+  void initState() {
+    super.initState();
+    _enrolment; // resolve while ref is usable
+  }
 
   void _read(String? text) {
     if (text == null || text.trim().isEmpty) return;
@@ -149,10 +168,13 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
 
   bool _delivering = false;
 
-  /// Answers the newest courier for this enrolment, once.
+  /// Answers the newest courier for this enrolment not answered yet. Runs
+  /// while the comparison code is on screen too: the courier asks again (up
+  /// to 5 times) when the broker refused an answer, and any process of the
+  /// agents' user may open an approval with the same id first.
   Future<void> _deliver() async {
     final p = _prepared;
-    if (p == null || _delivering || _step != _Step.waiting) return;
+    if (p == null || _delivering || (_step != _Step.waiting && _step != _Step.compare)) return;
     _delivering = true;
     try {
       final repo = ref.read(boardRepositoryProvider);
@@ -165,10 +187,10 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
           // Offline or slow host: looked at again on the next poll.
         }
       }
-      final c = await findCourier(repo, boards, p.id);
+      final c = await findCourier(repo, boards, p.id, skip: _answered);
       if (c == null || !mounted) return;
+      _answered.add('${c.hostId}/${c.id}');
       await repo.answerApproval(c.hostId, c.id, p.answer);
-      _poll?.cancel();
       if (!mounted) return;
       setState(() {
         _deliveredTo = ref.read(hostNamesProvider)[c.hostId] ?? c.hostId;
@@ -181,16 +203,19 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
     }
   }
 
-  /// The courier did not show up: hand the answer over by hand.
-  void _skipToCompare() {
-    _poll?.cancel();
-    setState(() => _step = _Step.compare);
+  /// The courier did not show up: hand the answer over by hand (polling goes
+  /// on, in case it shows up after all).
+  void _copy() {
+    unawaited(Clipboard.setData(ClipboardData(text: _prepared!.answer)));
+    if (_step == _Step.waiting) setState(() => _step = _Step.compare);
   }
 
   Future<void> _confirm(bool same) async {
     final p = _prepared;
     if (p == null) return;
     setState(() => _busy = true);
+    _poll?.cancel();
+    _settled = true;
     if (same) {
       await _enrolment.confirm(p);
     } else {
@@ -207,7 +232,7 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
   @override
   Widget build(BuildContext context) {
     // While waiting, keep every host's board live so a courier is seen.
-    if (_step == _Step.waiting) {
+    if (_step == _Step.waiting || _step == _Step.compare) {
       for (final h in ref.watch(hostsProvider).value ?? const <HostStatus>[]) {
         ref.watch(boardProvider(h.config.id));
       }
@@ -272,10 +297,7 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
               key: const Key('enrol-copy'),
               label: 'Copiar respuesta (para --answer-from)',
               style: AppButtonStyle.outline,
-              onPressed: () {
-                unawaited(Clipboard.setData(ClipboardData(text: _prepared!.answer)));
-                _skipToCompare();
-              },
+              onPressed: _copy,
             ),
           ],
         _Step.compare => [
@@ -299,6 +321,8 @@ class _EnrolScreenState extends ConsumerState<EnrolScreen> {
               style: AppText.caption,
             ),
             const SizedBox(height: 16),
+            AppButton(key: const Key('enrol-copy'), label: 'Copiar respuesta (para --answer-from)', style: AppButtonStyle.outline, onPressed: _copy),
+            const SizedBox(height: 10),
             Row(children: [
               Expanded(child: AppButton(key: const Key('enrol-mismatch'), label: 'No coincide', style: AppButtonStyle.outline, onPressed: _busy ? null : () => _confirm(false))),
               const SizedBox(width: 10),
