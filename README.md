@@ -289,8 +289,9 @@ key and approve a sample or pasted request; iOS is not done yet. Requests that a
 agentd (op `approvals`, agentd with the approval transport) show on the Panel as **Aprobación**
 cards and in a push that opens the card: it verifies the request against a pinned broker, shows
 all of it (argv one per line, scripts, allowed commands, hidden characters as `<U+XXXX>`) and
-offers **Aprobar con huella** only after the end was on screen; **Rechazar** is one tap. Until
-enrolment exists, brokers are pinned from the debug screen. Details, errors and the push latency
+offers **Aprobar con huella** only after the end was on screen; **Rechazar** is one tap. Brokers
+are enrolled in Ajustes > Aprobaciones > **Brokers de sentinel** (scan the QR of
+`sudo sentinel device add`, one new attested key per broker, compare the code on both screens). Details, errors and the push latency
 measurement plan: `docs/approval-key.md`.
 
 ## Paired devices

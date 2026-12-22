@@ -88,9 +88,41 @@ the verified request:
   in the car) whose tap opens the card; `resolved` with `resolves: approval` removes it. Tapping a
   system-drawn push opens the card too.
 
-Not done yet: enrolment (QR, comparison code, attestation): until then a debug build pins a broker
-by pasting its SPKI in the debug screen; a release build has no way to pin one, so its cards say
-the broker is unknown. Accessibility pass (very long argv, large text) and iOS key.
+The requester shown on the card comes from agentd, not from the signed bytes: it is drawn with
+the Display rule inside the "not verified" block, labelled as such.
+
+Large text (accessibility): labelled fields stack the label above the value, the line gutter grows
+with the text size, the two buttons stack, and each field and line is one semantics node. Tested
+with 100 arguments and a 3,000-character argument at text scale 1 and 2: everything drawn,
+nothing overflows, approve waits for the end.
+
+## Enrolment (`stepup/enrol.dart`, `stepup/enrolment.dart`, `ui/screens/enrol_screen.dart`)
+
+Ajustes > Aprobaciones > **Brokers de sentinel** lists the pinned brokers (host, broker kid, the
+phone's key kid, attested or not) with **Olvidar** (pin and key go; revoke on the computer too) and
+**Dar de alta con un QR**. A courier approval (`{"v":2,"enroll":"<id>"}`) on the Panel opens the
+same flow, restricted to a QR with that id; **Rechazar el alta** answers
+`{"v":2,"id","decision":"deny"}`.
+
+1. Scan or paste `agentd://sentinel?v=2&h&k&i&c` (strict: one of each, id 24 hex, P-256 broker
+   SPKI, 32-byte code). The host and broker key come only from the QR.
+2. Name the phone (1 to 64 printable Latin-1 characters, no space at the ends). **Crear clave y
+   firmar** makes a NEW key in the slot of that broker's kid (alias `agentd_stepup_<kid>`; any
+   earlier key of that broker is replaced) with `setAttestationChallenge(SHA-256(code))`, then
+   signs the enrolment text with one biometric prompt. The MAC is HMAC-SHA256(raw code, text); the
+   code is wiped right after, also on failure (scan again then).
+3. The answer (all eight fields, chain leaf first) goes as `approval_answer` to the newest pending
+   courier with that id on any connected host, polled every 3 s; or **Copiar respuesta** for
+   `sentinel device courier <id> --answer-from`.
+4. "Delivered" is not "enrolled": the screen shows the comparison code (16 hex in groups of four)
+   and whether a chain was sent. **Coincide** pins the broker (slot = its kid); **No coincide**
+   deletes the key and pins nothing.
+
+Shared vectors: `test/stepup/testdata/enroll-vectors.json` (the app side of the accepted cases:
+QR, text, MAC, comparison code, challenge, answer).
+
+Not done: iOS key; the debug screen still pins a broker by SPKI (answered by the debug key) for
+quick tests.
 
 ## Debug screen
 

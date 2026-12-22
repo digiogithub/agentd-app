@@ -17,14 +17,14 @@ import '../team/keys.dart';
 
 /// A broker key this phone accepts requests from.
 class PinnedBroker {
-  const PinnedBroker({required this.kid, required this.spki, this.host = '', this.pinnedAt});
+  const PinnedBroker({required this.kid, required this.spki, this.host = '', this.pinnedAt, this.slot, this.deviceKid = '', this.attested = false});
 
   /// Builds the pin from the SPKI DER; the kid is computed here. Throws
   /// [FormatException] for anything but a P-256 SPKI.
-  factory PinnedBroker.fromSpki(Uint8List spki, {String host = '', DateTime? pinnedAt}) {
+  factory PinnedBroker.fromSpki(Uint8List spki, {String host = '', DateTime? pinnedAt, String? slot, String deviceKid = '', bool attested = false}) {
     try {
       parseP256Spki(spki);
-      return PinnedBroker(kid: kidFromSpki(spki), spki: spki, host: host, pinnedAt: pinnedAt);
+      return PinnedBroker(kid: kidFromSpki(spki), spki: spki, host: host, pinnedAt: pinnedAt, slot: slot, deviceKid: deviceKid, attested: attested);
     } on TeamException catch (e) {
       throw FormatException('not a P-256 SPKI: ${e.message}');
     }
@@ -37,11 +37,24 @@ class PinnedBroker {
   final String host;
   final DateTime? pinnedAt;
 
+  /// The approval key slot that answers this broker: its kid after an
+  /// enrolment (one key per broker), "" for a debug pin (the debug key).
+  final String? slot;
+  String get keySlot => slot ?? kid;
+
+  /// The kid of this phone's key that the broker enrolled ('' for a debug
+  /// pin) and whether an attestation chain was sent with it.
+  final String deviceKid;
+  final bool attested;
+
   Map<String, Object?> toJson() => {
         'kid': kid,
         'spki': b64urlEncode(spki),
         'host': host,
         if (pinnedAt != null) 'pinned_at': pinnedAt!.toUtc().toIso8601String(),
+        'slot': ?slot,
+        'device_kid': deviceKid,
+        'attested': attested,
       };
 
   static PinnedBroker? fromJson(Object? j) {
@@ -49,7 +62,15 @@ class PinnedBroker {
     final spki = j['spki'];
     if (spki is! String) return null;
     try {
-      final p = PinnedBroker.fromSpki(b64urlDecode(spki), host: j['host'] is String ? j['host'] as String : '', pinnedAt: DateTime.tryParse('${j['pinned_at']}'));
+      String str(String k) => j[k] is String ? j[k] as String : '';
+      final p = PinnedBroker.fromSpki(
+        b64urlDecode(spki),
+        host: str('host'),
+        pinnedAt: DateTime.tryParse('${j['pinned_at']}'),
+        slot: j['slot'] is String ? j['slot'] as String : null,
+        deviceKid: str('device_kid'),
+        attested: j['attested'] == true,
+      );
       // A stored kid that does not match its key is a corrupt entry.
       return p.kid == j['kid'] ? p : null;
     } on FormatException {

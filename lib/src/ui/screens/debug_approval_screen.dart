@@ -96,7 +96,8 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
   }
 
   Future<void> _pinPasted() => _run(() async {
-        final p = PinnedBroker.fromSpki(b64urlDecode(_spki.text.trim()), pinnedAt: DateTime.now());
+        // A debug pin is answered by the debug key (slot "").
+        final p = PinnedBroker.fromSpki(b64urlDecode(_spki.text.trim()), pinnedAt: DateTime.now(), slot: '');
         await ref.read(brokerPinsProvider).pin(p);
         setState(() => _log = 'Broker fijado: ${p.kid}. Sus peticiones abren la tarjeta de aprobación.');
         await _loadPins();

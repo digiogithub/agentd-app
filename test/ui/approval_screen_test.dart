@@ -45,7 +45,7 @@ void main() {
     fakes.board.approvalEnvelopes['h1/$id'] = envelopeOf(v);
     final key = SoftwareApprovalKey();
     await key.ensure();
-    final pins = MemoryBrokerPins([if (pin) PinnedBroker.fromSpki(b64urlDecode(v['broker_spki'] as String))]);
+    final pins = MemoryBrokerPins([if (pin) PinnedBroker.fromSpki(b64urlDecode(v['broker_spki'] as String), slot: '')]);
     await pumpUi(
       t,
       const ApprovalScreen(hostId: 'h1', approvalId: id, requester: 'claude@demo'),
@@ -77,6 +77,9 @@ void main() {
     expect(find.textContaining('Puede ejecutarse una vez, en cualquier momento hasta las'), findsOneWidget);
     expect(find.textContaining('ahora'), findsNothing);
     expect(find.byKey(const Key('approval-script')), findsOneWidget);
+    // The requester comes from agentd: inside the not-verified block.
+    expect(find.text('Según agentd'), findsOneWidget);
+    expect(find.textContaining('Pide '), findsNothing);
   });
 
   testWidgets('approve stays off until the end was on screen; one prompt; signed received bytes', (t) async {

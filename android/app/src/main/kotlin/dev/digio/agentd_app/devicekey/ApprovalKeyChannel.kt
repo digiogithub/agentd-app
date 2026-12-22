@@ -34,11 +34,18 @@ import java.util.concurrent.Executors
  * operations; the kid, request checks and every decision live in Dart
  * (lib/src/stepup/).
  *
+ * One key per enrolled broker: every method takes `slot` (the broker's kid;
+ * "" is the debug screen's key) and uses its own alias.
+ *
  * Dart -> Android:
- *  - current -> null | {spki: bytes, level: strongbox|tee}
- *  - ensure  -> {spki, level} (creates the key if missing)
- *  - sign {message: bytes, title: String, subtitle: String} -> DER ECDSA over SHA-256(message)
- *  - delete  -> null
+ *  - current {slot} -> null | {spki: bytes, level: strongbox|tee}
+ *  - ensure {slot}  -> {spki, level} (creates the key if missing)
+ *  - create {slot, challenge: bytes} -> {spki, level, chain: [DER bytes]}:
+ *    a NEW key (any old one of the slot is deleted) whose attestation
+ *    certificate carries `challenge` (SHA-256 of the enrolment code, never
+ *    the code); chain is KeyStore.getCertificateChain, leaf first
+ *  - sign {slot, message: bytes, title: String, subtitle: String} -> DER ECDSA over SHA-256(message)
+ *  - delete {slot}  -> null
  * Errors: no_key, no_biometrics, no_biometric_hardware, locked_out, cancelled,
  * invalidated, software_key, busy, biometric, keystore, bad_args.
  */
@@ -46,6 +53,7 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
     companion object {
         const val NAME = "agentd/approvalkey"
         private const val ALIAS = "agentd_stepup_approval_key_v1"
+        private val SLOT = Regex("^k[a-z2-7]{16}$")
         private const val STORE = "AndroidKeyStore"
     }
 
@@ -61,13 +69,24 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        val slot = call.argument<String>("slot") ?: ""
+        if (slot.isNotEmpty() && !SLOT.matches(slot)) return result.error("bad_args", "bad slot", null)
+        val alias = if (slot.isEmpty()) ALIAS else "agentd_stepup_$slot"
         when (call.method) {
-            "current", "ensure", "delete" -> background(result) {
+            "current", "ensure", "create", "delete" -> background(result) {
                 when (call.method) {
-                    "current" -> current()
-                    "ensure" -> current() ?: create()
+                    "current" -> current(alias)
+                    "ensure" -> current(alias) ?: create(alias, null)
+                    "create" -> {
+                        val challenge = call.argument<ByteArray>("challenge")
+                        if (challenge == null || challenge.size != 32) throw Failure("bad_args", "challenge must be 32 bytes")
+                        keyStore().deleteEntry(alias)
+                        val info = create(alias, challenge)
+                        val chain = keyStore().getCertificateChain(alias)?.map { it.encoded } ?: emptyList()
+                        info + mapOf("chain" to chain)
+                    }
                     else -> {
-                        keyStore().deleteEntry(ALIAS)
+                        keyStore().deleteEntry(alias)
                         null
                     }
                 }
@@ -77,7 +96,7 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
                     ?: return result.error("bad_args", "message is missing", null)
                 val title = call.argument<String>("title") ?: "Aprobar"
                 val subtitle = call.argument<String>("subtitle") ?: ""
-                sign(message, title, subtitle, result)
+                sign(alias, message, title, subtitle, result)
             }
             else -> result.notImplemented()
         }
@@ -99,10 +118,10 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(STORE).apply { load(null) }
 
-    private fun current(): Map<String, Any>? {
+    private fun current(alias: String): Map<String, Any>? {
         val ks = keyStore()
-        val cert = ks.getCertificate(ALIAS) ?: return null
-        val priv = ks.getKey(ALIAS, null) as? PrivateKey ?: return null
+        val cert = ks.getCertificate(alias) ?: return null
+        val priv = ks.getKey(alias, null) as? PrivateKey ?: return null
         return mapOf("spki" to cert.publicKey.encoded, "level" to level(priv))
     }
 
@@ -115,42 +134,42 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
         }
     }
 
-    private fun create(): Map<String, Any> {
+    private fun create(alias: String, challenge: ByteArray?): Map<String, Any> {
         requireBiometrics()
         val strongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             activity.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         if (strongBox) {
             try {
-                generate(true)
-                return checked()
+                generate(alias, challenge, true)
+                return checked(alias)
             } catch (e: Failure) {
                 throw e
             } catch (e: Exception) {
                 // StrongBox refused (P-256 or per-use auth): fall back to the TEE.
-                keyStore().deleteEntry(ALIAS)
+                keyStore().deleteEntry(alias)
             }
         }
-        generate(false)
-        return checked()
+        generate(alias, challenge, false)
+        return checked(alias)
     }
 
     /** The new key, refused (and deleted) unless it is hardware-backed and per-use. */
-    private fun checked(): Map<String, Any> {
+    private fun checked(alias: String): Map<String, Any> {
         val ks = keyStore()
-        val priv = ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("key not stored")
+        val priv = ks.getKey(alias, null) as? PrivateKey ?: throw IllegalStateException("key not stored")
         val info = KeyFactory.getInstance(priv.algorithm, STORE).getKeySpec(priv, KeyInfo::class.java)
         val level = level(priv)
         @Suppress("DEPRECATION")
         val perUse = info.isUserAuthenticationRequired && info.userAuthenticationValidityDurationSeconds <= 0
         if (level == "software" || !perUse) {
-            ks.deleteEntry(ALIAS)
+            ks.deleteEntry(alias)
             throw Failure(if (level == "software") "software_key" else "keystore", "key is not hardware-backed per-use")
         }
-        return current() ?: throw IllegalStateException("key not stored")
+        return current(alias) ?: throw IllegalStateException("key not stored")
     }
 
-    private fun generate(strongBox: Boolean) {
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+    private fun generate(alias: String, challenge: ByteArray?, strongBox: Boolean) {
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setUserAuthenticationRequired(true)
@@ -162,16 +181,17 @@ class ApprovalKeyChannel(private val activity: FragmentActivity, messenger: Bina
             spec.setUserAuthenticationValidityDurationSeconds(-1)
         }
         if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) spec.setIsStrongBoxBacked(true)
+        if (challenge != null) spec.setAttestationChallenge(challenge)
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, STORE)
         gen.initialize(spec.build())
         gen.generateKeyPair()
     }
 
-    private fun sign(message: ByteArray, title: String, subtitle: String, result: MethodChannel.Result) {
+    private fun sign(alias: String, message: ByteArray, title: String, subtitle: String, result: MethodChannel.Result) {
         if (prompting) return result.error("busy", "a biometric prompt is already open", null)
         val signature: Signature
         try {
-            val priv = keyStore().getKey(ALIAS, null) as? PrivateKey
+            val priv = keyStore().getKey(alias, null) as? PrivateKey
                 ?: return result.error("no_key", "no approval key", null)
             requireBiometrics()
             signature = Signature.getInstance("SHA256withECDSA")

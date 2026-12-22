@@ -342,6 +342,7 @@ void main() {
         if (fail != null) throw PlatformException(code: fail);
         return switch (call.method) {
           'current' || 'ensure' => {'spki': spki, 'level': level},
+          'create' => {'spki': spki, 'level': level, 'chain': [Uint8List.fromList([0x30, 1]), Uint8List.fromList([0x30, 2])]},
           'sign' => Uint8List.fromList([1, 2]),
           _ => null,
         };
@@ -351,7 +352,10 @@ void main() {
       expect(info.level, 'strongbox');
       expect(info.kid, kidFromSpki(spki));
       expect(await k.sign(Uint8List(3), title: 'Aprobar', subtitle: 'run'), [1, 2]);
-      expect(calls.last.arguments, {'message': Uint8List(3), 'title': 'Aprobar', 'subtitle': 'run'});
+      expect(calls.last.arguments, {'slot': '', 'message': Uint8List(3), 'title': 'Aprobar', 'subtitle': 'run'});
+      final made = await k.create(slot: 'kabcdefghijklmnop', challenge: Uint8List(32));
+      expect(made.chain.length, 2);
+      expect(calls.last.arguments, {'slot': 'kabcdefghijklmnop', 'challenge': Uint8List(32)});
       level = 'software';
       expect(() => k.current(), throwsA(isA<ApprovalKeyException>().having((e) => e.code, 'code', 'software_key')));
       fail = 'invalidated';

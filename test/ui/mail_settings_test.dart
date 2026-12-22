@@ -97,11 +97,7 @@ void main() {
       await tester.scrollUntilVisible(help, 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('MODO VOZ'), findsOneWidget);
       expect(start, findsOneWidget);
-      await tester.tap(start);
-      await tester.pump();
-      expect(bg.starts, 1);
-      expect(find.text('No se pudo activar el modo voz'), findsNothing);
-
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('voice-headset-mic')), 100, scrollable: find.byType(Scrollable).first);
       final mic = find.bySemanticsLabel('Micrófono de los auriculares');
       expect(tester.getSemantics(mic), isSemantics(isToggled: true));
       await tester.tap(mic);
@@ -109,6 +105,12 @@ void main() {
       expect(tester.getSemantics(mic), isSemantics(isToggled: false));
       final container = ProviderScope.containerOf(tester.element(start));
       expect(container.read(settingsProvider).voiceHeadsetMic, isFalse);
+      await tester.ensureVisible(start);
+      await tester.pumpAndSettle();
+      await tester.tap(start);
+      await tester.pump();
+      expect(bg.starts, 1);
+      expect(find.text('No se pudo activar el modo voz'), findsNothing);
 
       bg.answer = VoiceStart.refused;
       await tester.tap(start);

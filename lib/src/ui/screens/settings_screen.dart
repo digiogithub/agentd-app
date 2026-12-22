@@ -15,6 +15,7 @@ import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import '../widgets/dictation/dictation_providers.dart';
 import 'app_lock_settings_screen.dart';
+import 'brokers_screen.dart';
 import 'debug_approval_screen.dart';
 import 'devices_screen.dart';
 import 'team_link_screen.dart';
@@ -417,6 +418,20 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(batterySaverHelp(s.batterySaver), key: const ValueKey('battery-saver-help'), style: AppText.caption),
+                const SizedBox(height: 18),
+                const SectionLabel('Aprobaciones'),
+                const SizedBox(height: 8),
+                group([
+                  KeyedSubtree(
+                    key: const ValueKey('brokers-row'),
+                    child: link(
+                      'Brokers de sentinel',
+                      'alta y claves',
+                      () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BrokersScreen())),
+                      divider: false,
+                    ),
+                  ),
+                ]),
                 // Debug builds only: tree-shaken out of release (SEN-US-0088).
                 if (kDebugMode) ...[
                   const SizedBox(height: 18),

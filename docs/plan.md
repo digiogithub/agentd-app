@@ -881,3 +881,18 @@ agentd 0.22.0 was out.
   per broker kid.
 - Out of scope (José answered #5216, the card only): enrolment, attestation, accessibility pass.
 
+## Enrolment, attestation, accessibility (1.33.0, 2026-12-22, SEN-US-0100 parts A, B, D)
+
+- José answered #5219 "A: yes, all of A-D (local commits, no push)" (#5255).
+- A: `ApprovalKeyPort` methods take a `slot` (the broker kid; "" = debug key) and `create(slot,
+  challenge)` makes a new key with `setAttestationChallenge` and returns the chain. One key per
+  broker, as the contract asks; re-enrolling replaces it.
+- B: `EnrolQr`, `enrolText`, `enrolMac`, `comparisonCode`, `enrolAnswer`, `courierEnrolId`
+  (exact `{"v":2,"enroll"}`), `Enrolment` (prepare / confirm / discard / forget), `EnrolScreen`,
+  `BrokersScreen`, courier view in `ApprovalScreen`. Pins carry the key slot, device kid and
+  whether a chain was sent. Decision: the device name accepts printable Latin-1 only (a subset of
+  Go `unicode.IsPrint`, no Unicode tables).
+- D: large-text layouts, semantics per field and line; 100-argument and long-argument tests.
+- Sentinel review (#5261): the requester header came from agentd unverified: now inside the "not
+  verified" block through the Display rule.
+

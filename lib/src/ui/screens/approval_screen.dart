@@ -17,10 +17,12 @@ import '../../core/contracts.dart';
 import '../../stepup/approval_key.dart';
 import '../../stepup/broker_pins.dart';
 import '../../stepup/card_text.dart';
+import '../../stepup/enrol.dart';
 import '../../stepup/stepup.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'enrol_screen.dart';
 
 class ApprovalScreen extends ConsumerStatefulWidget {
   const ApprovalScreen({super.key, required this.hostId, required this.approvalId, this.requester = ''});
@@ -46,6 +48,9 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
   String? _problem;
   VerifiedStepUp? _verified;
   PinnedBroker? _broker;
+
+  /// The approval is an enrolment courier for this enrolment id.
+  String? _courier;
 
   /// The end of the card has been on screen for this request.
   bool _seenEnd = false;
@@ -80,6 +85,15 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
     PinnedBroker? broker;
     try {
       final env = await board.approvalEnvelope(widget.hostId, widget.approvalId);
+      final courier = courierEnrolId(env);
+      if (courier != null) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _courier = courier;
+        });
+        return;
+      }
       final kid = envelopeBrokerKid(env);
       broker = kid == null ? null : await pins.byKid(kid);
       if (broker == null) {
@@ -93,6 +107,8 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
         ApprovalFailure.forbidden => 'Este dispositivo no puede responder a esta aprobación.',
         _ => 'No se pudo leer la petición del host.',
       };
+    } on EnrolException {
+      problem = 'Petición de alta mal formada. No se puede responder.';
     } on StepUpException catch (e) {
       problem = switch (e.code) {
         'expired' => 'La petición ha caducado.',
@@ -131,14 +147,15 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
     });
     try {
       final key = ref.read(approvalKeyProvider);
-      final info = await key.current();
+      final slot = _broker!.keySlot;
+      final info = await key.current(slot: slot);
       if (info == null) throw const ApprovalKeyException('no_key');
       final r = v.request;
       final response = await approveEnvelope(
         v,
         deviceKid: info.kid,
         deviceSpki: info.spki,
-        sign: (m) => key.sign(m, title: 'Aprobar en ${displayText(r.host)}', subtitle: kindLabel(r.kind)),
+        sign: (m) => key.sign(m, title: 'Aprobar en ${displayText(r.host)}', subtitle: kindLabel(r.kind), slot: slot),
       );
       await ref.read(boardRepositoryProvider).answerApproval(widget.hostId, widget.approvalId, response);
       _done('Aprobada.');
@@ -153,13 +170,14 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
 
   Future<void> _deny() async {
     final v = _verified;
-    if (v == null) return;
+    final courier = _courier;
+    if (v == null && courier == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await ref.read(boardRepositoryProvider).answerApproval(widget.hostId, widget.approvalId, denyEnvelope(v.request));
+      await ref.read(boardRepositoryProvider).answerApproval(widget.hostId, widget.approvalId, courier != null ? enrolDeny(courier) : denyEnvelope(v!.request));
       _done('Rechazada.');
     } on ApprovalException catch (e) {
       _fail(_answerError(e));
@@ -187,14 +205,55 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
     });
   }
 
+  Future<void> _enrol() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EnrolScreen(expectId: _courier)));
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  Widget _courierView(String id) => Column(
+        key: const Key('approval-courier'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          Text('Alta de este teléfono en un broker de sentinel', style: AppText.cardTitle),
+          const SizedBox(height: 8),
+          Text(
+            'Escanea el QR que muestra el ordenador (sudo sentinel device add). El host y la clave del broker se toman solo del QR, nunca de este aviso.',
+            style: AppText.body,
+          ),
+          const SizedBox(height: 6),
+          Text('alta $id', style: AppFonts.mono(size: 12)),
+          if (widget.requester.isNotEmpty) Text('Según agentd lo pide ${displayText(widget.requester)} (no verificado)', style: AppText.caption),
+          const SizedBox(height: 14),
+          AppButton(key: const Key('approval-courier-scan'), label: 'Escanear el QR del ordenador', icon: Icons.qr_code_scanner, onPressed: _busy ? null : _enrol),
+          const SizedBox(height: 8),
+          AppButton(key: const Key('approval-courier-deny'), label: 'Rechazar el alta', style: AppButtonStyle.outline, onPressed: _busy ? null : _deny),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: AppText.body.copyWith(color: AppColors.danger)),
+          ],
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final v = _verified;
+    final courier = _courier;
+    if (courier != null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const RouteHeader(title: 'Alta en sentinel'),
+            Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [_courierView(courier)])),
+          ]),
+        ),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            RouteHeader(title: 'Aprobación', subtitle: widget.requester.isEmpty ? null : 'Pide ${widget.requester}'),
+            const RouteHeader(title: 'Aprobación'),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -207,7 +266,7 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
                         key: const Key('approval-scroll'),
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        child: v == null ? _Problem(text: _problem ?? '') : _Card(v.request, broker: _broker, now: _now()),
+                        child: v == null ? _Problem(text: _problem ?? '') : _Card(v.request, broker: _broker, now: _now(), requester: widget.requester),
                       ),
                     ),
             ),
@@ -217,6 +276,9 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
       ),
     );
   }
+
+  /// Expanded in a row; full width when the buttons are stacked.
+  Widget _flexible({required Widget child}) => _largeText(context) ? SizedBox(width: double.infinity, child: child) : Expanded(child: child);
 
   Widget _actions(VerifiedStepUp? v) {
     final expired = _expired;
@@ -242,9 +304,11 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
             ),
           if (hint != null)
             Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(hint, key: const Key('approval-hint'), style: AppText.caption)),
-          Row(
+          Flex(
+            direction: _largeText(context) ? Axis.vertical : Axis.horizontal,
+            verticalDirection: VerticalDirection.up,
             children: [
-              Expanded(
+              _flexible(
                 child: AppButton(
                   key: const Key('approval-deny'),
                   label: 'Rechazar',
@@ -252,12 +316,13 @@ class _ApprovalScreenState extends ConsumerState<ApprovalScreen> {
                   onPressed: v == null || _busy ? null : _deny,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
+              const SizedBox(width: 10, height: 8),
+              _flexible(
                 child: AppButton(
                   key: const Key('approval-approve'),
                   label: 'Aprobar con huella',
                   style: v != null && v.request.effect == StepUpEffect.destroy ? AppButtonStyle.danger : AppButtonStyle.accent,
+                  semanticLabel: canApprove ? null : 'Aprobar con huella, desactivado: ${hint ?? 'no disponible'}',
                   onPressed: canApprove ? _approve : null,
                 ),
               ),
@@ -280,14 +345,20 @@ class _Problem extends StatelessWidget {
       );
 }
 
+/// Whether the user's text size calls for stacked layouts.
+bool _largeText(BuildContext context) => MediaQuery.textScalerOf(context).scale(10) > 13;
+
 /// Monospace without ligatures, left to right, every space kept.
 TextStyle get _mono => AppFonts.mono(size: 13, color: AppColors.text, height: 1.35)
     .copyWith(fontFeatures: const [FontFeature.disable('liga'), FontFeature.disable('calt'), FontFeature.disable('dlig')]);
 
 /// The verified request, every field drawn with the Display rule.
 class _Card extends StatelessWidget {
-  const _Card(this.r, {required this.broker, required this.now});
+  const _Card(this.r, {required this.broker, required this.now, this.requester = ''});
   final StepUpRequest r;
+
+  /// Who submitted it, as agentd says (not signed).
+  final String requester;
   final PinnedBroker? broker;
   final DateTime now;
 
@@ -320,6 +391,7 @@ class _Card extends StatelessWidget {
           _Label('Declarado por quien pide (no verificado)'),
           _Field('Sesión', r.declaredSession),
           _Field('Motivo', r.declaredReason),
+          if (requester.isNotEmpty) _Field('Según agentd', requester),
           const SizedBox(height: 14),
           Text('Fin de la petición ${r.id}.', key: const Key('approval-end'), style: AppText.caption),
         ],
@@ -394,20 +466,24 @@ class _Field extends StatelessWidget {
   final bool danger;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) {
+    final shown = raw
+        ? Text(value, style: AppText.body.copyWith(color: danger ? AppColors.danger : AppColors.text, fontWeight: danger ? FontWeight.w700 : null))
+        : Text(displayText(value), style: _mono, softWrap: true);
+    final name = Text(label, style: AppText.caption);
+    // Large text: the label goes above the value, which keeps the width.
+    return MergeSemantics(
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 92, child: Text(label, style: AppText.caption)),
-            Expanded(
-              child: raw
-                  ? Text(value, style: AppText.body.copyWith(color: danger ? AppColors.danger : AppColors.text, fontWeight: danger ? FontWeight.w700 : null))
-                  : Text(displayText(value), style: _mono, softWrap: true),
-            ),
-          ],
-        ),
-      );
+        child: _largeText(context)
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, shown])
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [SizedBox(width: 92, child: name), Expanded(child: shown)],
+              ),
+      ),
+    );
+  }
 }
 
 /// Logical lines, each in its own row behind a gutter mark (number or
@@ -422,7 +498,8 @@ class _Lines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = numbered ? 12.0 + 8 * '${lines.length}'.length : (bullet ? 16.0 : 0.0);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final width = (numbered ? 12.0 + 8 * '${lines.length}'.length : (bullet ? 16.0 : 0.0)) * scale;
     return Container(
       key: Key(keyName),
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
@@ -431,7 +508,8 @@ class _Lines extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, l) in lines.indexed)
-            Row(
+            MergeSemantics(
+              child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (width > 0)
@@ -442,6 +520,7 @@ class _Lines extends StatelessWidget {
                 if (width > 0) const SizedBox(width: 8),
                 Expanded(child: Text(displayText(l), style: _mono, softWrap: true)),
               ],
+            ),
             ),
         ],
       ),

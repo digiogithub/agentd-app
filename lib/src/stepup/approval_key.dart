@@ -14,17 +14,17 @@ import '../team/keys.dart';
 
 /// The public side of the approval key.
 class ApprovalKeyInfo {
-  const ApprovalKeyInfo({required this.kid, required this.spki, required this.level});
+  const ApprovalKeyInfo({required this.kid, required this.spki, required this.level, this.chain = const []});
 
   /// Builds the info from the SPKI DER; the kid is computed here, never taken
   /// from the platform. Throws [ApprovalKeyException] `bad_key`.
-  factory ApprovalKeyInfo.fromSpki(Uint8List spki, {required String level}) {
+  factory ApprovalKeyInfo.fromSpki(Uint8List spki, {required String level, List<Uint8List> chain = const []}) {
     try {
       parseP256Spki(spki);
     } on TeamException catch (e) {
       throw ApprovalKeyException('bad_key', e.message);
     }
-    return ApprovalKeyInfo(kid: kidFromSpki(spki), spki: spki, level: level);
+    return ApprovalKeyInfo(kid: kidFromSpki(spki), spki: spki, level: level, chain: chain);
   }
 
   final String kid;
@@ -36,6 +36,10 @@ class ApprovalKeyInfo {
   final String level;
 
   bool get hardware => level == 'strongbox' || level == 'tee' || level == 'se';
+
+  /// The key attestation chain (DER, leaf first) when the key was just made
+  /// by [ApprovalKeyPort.create]; empty otherwise.
+  final List<Uint8List> chain;
 
   /// base64url of [spki], for enrolment.
   String get pub => b64urlEncode(spki);
@@ -79,23 +83,31 @@ class ApprovalKeyException implements Exception {
 }
 
 /// The approval key.
+/// One key per enrolled broker: [slot] is the broker's kid ("" is the debug
+/// screen's key).
 abstract class ApprovalKeyPort {
   /// The key, or null when there is none.
-  Future<ApprovalKeyInfo?> current();
+  Future<ApprovalKeyInfo?> current({String slot = ''});
 
   /// Creates the key if missing (idempotent). Refuses a software key.
-  Future<ApprovalKeyInfo> ensure();
+  Future<ApprovalKeyInfo> ensure({String slot = ''});
+
+  /// Makes a NEW key for [slot] (the old one is deleted) whose attestation
+  /// carries [challenge] (32 bytes: SHA-256 of the enrolment code). The
+  /// result has the attestation chain.
+  Future<ApprovalKeyInfo> create({required String slot, required Uint8List challenge});
 
   /// DER ES256 over SHA-256([message]) after a biometric prompt showing
   /// [title] and [subtitle]. One prompt per signature.
-  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = ''});
+  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = '', String slot = ''});
 
-  Future<void> delete();
+  Future<void> delete({String slot = ''});
 }
 
 /// [ApprovalKeyPort] over MethodChannel('agentd/approvalkey').
 ///
-/// Methods: `current` -> null | {spki, level}; `ensure` -> {spki, level};
+/// Methods (all take `slot`): `current` -> null | {spki, level}; `ensure`
+/// -> {spki, level}; `create` {challenge} -> {spki, level, chain};
 /// `sign` {message, title, subtitle} -> DER bytes; `delete` -> null.
 /// Errors: PlatformException with the codes of [ApprovalKeyException].
 class ChannelApprovalKey implements ApprovalKeyPort {
@@ -119,62 +131,86 @@ class ChannelApprovalKey implements ApprovalKeyPort {
     if (v is! Map) throw const ApprovalKeyException('bad_key', 'unexpected reply');
     final spki = v['spki'];
     final level = v['level'];
+    final chain = v['chain'];
     if (spki is! Uint8List || level is! String) throw const ApprovalKeyException('bad_key', 'unexpected reply');
-    final info = ApprovalKeyInfo.fromSpki(spki, level: level);
+    final info = ApprovalKeyInfo.fromSpki(spki, level: level, chain: [if (chain is List) for (final c in chain) if (c is Uint8List) c]);
     if (!info.hardware) throw const ApprovalKeyException('software_key');
     return info;
   }
 
   @override
-  Future<ApprovalKeyInfo?> current() async {
-    final v = await _call<Object?>('current');
+  Future<ApprovalKeyInfo?> current({String slot = ''}) async {
+    final v = await _call<Object?>('current', {'slot': slot});
     return v == null ? null : _info(v);
   }
 
   @override
-  Future<ApprovalKeyInfo> ensure() async => _info(await _call<Object?>('ensure'));
+  Future<ApprovalKeyInfo> ensure({String slot = ''}) async => _info(await _call<Object?>('ensure', {'slot': slot}));
 
   @override
-  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = ''}) async {
-    final v = await _call<Object?>('sign', {'message': message, 'title': title, 'subtitle': subtitle});
+  Future<ApprovalKeyInfo> create({required String slot, required Uint8List challenge}) async =>
+      _info(await _call<Object?>('create', {'slot': slot, 'challenge': challenge}));
+
+  @override
+  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = '', String slot = ''}) async {
+    final v = await _call<Object?>('sign', {'slot': slot, 'message': message, 'title': title, 'subtitle': subtitle});
     if (v is! Uint8List) throw const ApprovalKeyException('bad_key', 'unexpected signature reply');
     return v;
   }
 
   @override
-  Future<void> delete() => _call<Object?>('delete');
+  Future<void> delete({String slot = ''}) => _call<Object?>('delete', {'slot': slot});
 }
 
-/// In-memory approval key for tests and the fake UI (level software: the real
-/// flow never accepts it). [error] makes the next [sign] fail with that code.
+/// In-memory approval keys for tests and the fake UI (level software: the
+/// real flow never accepts it), one per slot. [error] makes the next [sign]
+/// fail with that code; [challenges] records what [create] was given.
 class SoftwareApprovalKey implements ApprovalKeyPort {
-  SoftwareApprovalKey({Uint8List? privateScalar}) : _key = SoftwareDeviceKey(privateScalar: privateScalar);
+  SoftwareApprovalKey({Uint8List? privateScalar}) : _first = privateScalar;
 
-  final SoftwareDeviceKey _key;
+  final Uint8List? _first;
+  final Map<String, SoftwareDeviceKey> _keys = {};
+  final List<Uint8List> challenges = [];
   String? error;
   int prompts = 0;
 
+  /// The slot of the last signature.
+  String? lastSlot;
+
+  SoftwareDeviceKey _key(String slot) => _keys.putIfAbsent(slot, () => SoftwareDeviceKey(privateScalar: _keys.isEmpty ? _first : null));
+
   @override
-  Future<ApprovalKeyInfo?> current() async {
-    final k = await _key.current();
+  Future<ApprovalKeyInfo?> current({String slot = ''}) async {
+    final k = await _keys[slot]?.current();
     return k == null ? null : ApprovalKeyInfo.fromSpki(k.spki, level: 'software');
   }
 
   @override
-  Future<ApprovalKeyInfo> ensure() async => ApprovalKeyInfo.fromSpki((await _key.ensure()).spki, level: 'software');
+  Future<ApprovalKeyInfo> ensure({String slot = ''}) async => ApprovalKeyInfo.fromSpki((await _key(slot).ensure()).spki, level: 'software');
 
   @override
-  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = ''}) async {
+  Future<ApprovalKeyInfo> create({required String slot, required Uint8List challenge}) async {
+    challenges.add(challenge);
+    await _keys.remove(slot)?.delete();
+    _keys[slot] = SoftwareDeviceKey();
+    final k = await _keys[slot]!.ensure();
+    return ApprovalKeyInfo.fromSpki(k.spki, level: 'software', chain: [Uint8List.fromList(const [0x30, 0x00])]);
+  }
+
+  @override
+  Future<Uint8List> sign(Uint8List message, {required String title, String subtitle = '', String slot = ''}) async {
     prompts++;
+    lastSlot = slot;
     final e = error;
     if (e != null) {
       error = null;
       throw ApprovalKeyException(e);
     }
-    if (await _key.current() == null) throw const ApprovalKeyException('no_key');
-    return _key.sign(message);
+    final k = _keys[slot];
+    if (k == null || await k.current() == null) throw const ApprovalKeyException('no_key');
+    return k.sign(message);
   }
 
   @override
-  Future<void> delete() => _key.delete();
+  Future<void> delete({String slot = ''}) async => _keys.remove(slot)?.delete();
 }
