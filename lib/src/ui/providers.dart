@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/contracts.dart';
 import '../stepup/approval_key.dart';
+import '../stepup/broker_pins.dart';
 import 'fakes/fake_app_lock_repository.dart';
 import 'fakes/fake_repositories.dart';
 import 'fakes/fake_team_repository.dart';
@@ -272,6 +273,13 @@ final teamQrScannerProvider = Provider<Future<String?> Function(BuildContext con
 /// Step-up approval key (alchemai-sentinel): the platform keystore in
 /// main.dart, an in-memory software key in tests and on the fakes.
 final approvalKeyProvider = Provider<ApprovalKeyPort>((ref) => SoftwareApprovalKey());
+
+/// Brokers whose step-up requests this phone verifies (secure storage on
+/// devices, lib/main.dart).
+final brokerPinsProvider = Provider<BrokerPins>((ref) => MemoryBrokerPins());
+
+/// The clock of the approval card (tests pin it).
+final stepUpClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// Push notifications (FCM in main.dart; nothing in tests and on the fakes).
 final pushMessagingProvider = Provider<PushMessaging>((ref) => const NoopPushMessaging());

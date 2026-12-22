@@ -285,8 +285,13 @@ check for each signature (Android Keystore, StrongBox or TEE, invalidated when f
 software keys refused). With it the phone approves alchemai-sentinel step-up requests: it verifies
 the broker's signature over the bytes it received, parses them strictly and signs the same bytes.
 For now only a debug build shows Ajustes > Depuración > **Clave de aprobación** to create the
-key and approve a sample or pasted request; iOS is not done yet. Details, errors and the push
-latency measurement plan: `docs/approval-key.md`.
+key and approve a sample or pasted request; iOS is not done yet. Requests that arrive through
+agentd (op `approvals`, agentd with the approval transport) show on the Panel as **Aprobación**
+cards and in a push that opens the card: it verifies the request against a pinned broker, shows
+all of it (argv one per line, scripts, allowed commands, hidden characters as `<U+XXXX>`) and
+offers **Aprobar con huella** only after the end was on screen; **Rechazar** is one tap. Until
+enrolment exists, brokers are pinned from the debug screen. Details, errors and the push latency
+measurement plan: `docs/approval-key.md`.
 
 ## Paired devices
 

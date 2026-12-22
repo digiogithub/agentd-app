@@ -35,6 +35,14 @@ class AgentdPushReceiver : BroadcastReceiver() {
         CarNotifications.ensureChannel(app)
         val main = Handler(Looper.getMainLooper())
         val hostRef = extras.getString("host_ref")!!
+        // Typed approvals (alchemai-sentinel step-up): a plain alert that
+        // opens the approval card; never a Reply, never approve from here,
+        // and not shown in the car. A human requester has no session.
+        val reasonEarly = extras.getString("reason") ?: ""
+        if (reasonEarly == "approval" || (reasonEarly == "resolved" && extras.getString("resolves") == "approval")) {
+            approvalPush(app, main, extras, hostRef, reasonEarly)
+            return
+        }
         // Team pushes (team_ask, team_direct...) name a team and no session.
         val team = extras.getString("team")
         if (extras.getString("session").isNullOrEmpty() && !team.isNullOrEmpty()) {
@@ -85,6 +93,27 @@ class AgentdPushReceiver : BroadcastReceiver() {
             live.observeForever(observer)
             main.postDelayed(finish, 3000)
         }
+    }
+
+    private fun approvalPush(app: Context, main: Handler, extras: android.os.Bundle, hostRef: String, reason: String) {
+        val id = extras.getString("approval_id")?.takeIf { it.isNotEmpty() } ?: return
+        val tag = CarNotifications.approvalTag(hostRef, id)
+        if (reason == "resolved") {
+            main.post { CarNotifications.cancelTag(app, tag) }
+            return
+        }
+        val system = extras.keySet().any { it.startsWith("gcm.notification.") || it.startsWith("gcm.n.") }
+        if (system && !MainActivity.visible) return // the system draws it
+        fun field(k: String) = extras.getString(k) ?: extras.getString("gcm.notification.$k") ?: extras.getString("gcm.n.$k") ?: ""
+        val query = StringBuilder()
+        for (k in listOf("host_ref", "reason", "approval_id", "session")) {
+            val v = extras.getString(k) ?: continue
+            if (v.isEmpty()) continue
+            if (query.isNotEmpty()) query.append('&')
+            query.append(k).append('=').append(android.net.Uri.encode(v))
+        }
+        val title = field("title").ifEmpty { "Aprobación pendiente" }
+        main.post { CarNotifications.postTeam(app, tag, "agentd-push:?$query", title, field("body")) }
     }
 
     /**

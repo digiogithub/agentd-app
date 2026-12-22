@@ -11,6 +11,7 @@ import 'app_lock.dart';
 import 'background_controller.dart';
 import 'push_controller.dart';
 import 'providers.dart';
+import 'screens/approval_screen.dart';
 import 'screens/add_host_screen.dart';
 import 'screens/app_lock_screen.dart';
 import 'screens/session_screen.dart';
@@ -126,6 +127,16 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
     // A team ask to review or to confirm: Equipo > Pendientes of that team;
     // a request to join a group this user approves: Equipo > Grupos.
     final team = p.team;
+    // A typed approval: straight to its card (approve is never offered in
+    // the notification itself).
+    final approval = p.approvalId;
+    if (p.reason == 'approval' && approval != null) {
+      final nav = _navigator.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute<void>(builder: (_) => ApprovalScreen(hostId: p.hostId, approvalId: approval, requester: p.session)));
+      return;
+    }
     // A person of the team wrote to this user: its card is on the Panel.
     if (p.reason == 'team_direct') {
       _navigator.currentState?.popUntil((r) => r.isFirst);

@@ -97,6 +97,9 @@ object CarNotifications {
     /** Tag of a team push's notification (one per team item and reason). */
     fun teamTag(hostRef: String, team: String, reason: String, item: String) = "team/$hostRef/$team/$reason/$item"
 
+    /** Tag of a typed approval's notification. */
+    fun approvalTag(hostRef: String, id: String) = "approval/$hostRef/$id"
+
     /**
      * A team push (no session): a plain alert whose tap reports [openKey]
      * (the push data as `agentd-push:?...`) to the app.

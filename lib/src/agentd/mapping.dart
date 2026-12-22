@@ -595,6 +595,10 @@ BacklogException toBacklogException(AgentdError e) => BacklogException(switch (e
 HostBoard toHostBoard(AgentdBoard b, {required String hostId}) => HostBoard(
   hostId: hostId,
   unreadHuman: b.unreadHuman,
+  approvals: [
+    for (final a in b.approvals)
+      PendingApproval(hostId: hostId, id: a.id, requester: a.requester, session: a.session, createdAt: a.createdAt, expiresAt: a.expiresAt),
+  ],
   teamMessages: [
     for (final m in b.teamMessages)
       TeamMessage(

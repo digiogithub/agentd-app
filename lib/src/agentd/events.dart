@@ -29,6 +29,7 @@ abstract final class EventKind {
   static const turnCompleted = 'turn.completed';
   static const taskChanged = 'task.changed';
   static const noteChanged = 'note.changed';
+  static const approvalChanged = 'approval.changed';
   static const resync = 'resync';
   static const heartbeat = 'heartbeat';
   static const bye = 'bye';
@@ -143,6 +144,17 @@ sealed class AgentdEvent {
         );
       case EventKind.noteChanged:
         return NoteChangedEvent(seq: seq, epoch: epoch, time: time, data: data, id: jsonInt(d['id']), state: jsonStrOrNull(d['state']), removed: jsonBool(d['removed']));
+      case EventKind.approvalChanged:
+        return ApprovalChangedEvent(
+          seq: seq,
+          epoch: epoch,
+          time: time,
+          session: session,
+          data: data,
+          id: jsonStr(d['id']),
+          requester: jsonStr(d['requester']),
+          state: jsonStr(d['state']),
+        );
       case EventKind.resync:
         return ResyncEvent(epoch: epoch, time: time, data: data, reason: jsonStr(d['reason']));
       case EventKind.heartbeat:
@@ -291,6 +303,17 @@ class TaskChangedEvent extends AgentdEvent {
 
 /// A backlog note was added, edited, assigned, completed or removed. Host
 /// wide (no session): only humans and owner relay devices get it.
+/// A typed approval was submitted or changed state (never its envelope).
+class ApprovalChangedEvent extends AgentdEvent {
+  const ApprovalChangedEvent({super.seq, super.epoch, super.time, super.session, super.data, required this.id, this.requester = '', this.state = ''})
+    : super(kind: EventKind.approvalChanged);
+  final String id;
+  final String requester;
+
+  /// pending | answered | expired | cancelled.
+  final String state;
+}
+
 class NoteChangedEvent extends AgentdEvent {
   const NoteChangedEvent({super.seq, super.epoch, super.time, super.data, required this.id, this.state, this.removed = false}) : super(kind: EventKind.noteChanged);
   final int id;

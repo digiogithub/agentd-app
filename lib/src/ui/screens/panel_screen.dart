@@ -12,6 +12,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/panel_widgets.dart';
+import 'approval_screen.dart';
 import 'panel_agent_screen.dart';
 import 'panel_backlog.dart';
 import 'panel_sheets.dart';
@@ -231,6 +232,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
   }
 
   static String _what(WaitingItem w) => switch (w) {
+    ApprovalWaiting() => 'aprobación',
     QuestionWaiting() => 'pregunta',
     TeamMessageWaiting() => 'mensaje de equipo',
     MenuWaiting(:final pending) => pendingLabel(pending).toLowerCase(),
@@ -257,6 +259,25 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
               style: canOperate ? AppButtonStyle.waiting : AppButtonStyle.outline,
               expand: true,
               onPressed: () => _answerQuestion(w),
+            ),
+          ],
+        );
+      case ApprovalWaiting(:final approval):
+        return PanelWaitingCard(
+          key: ValueKey('panel-approval-${approval.hostId}-${approval.id}'),
+          name: w.name,
+          hostName: hostName,
+          kind: 'Aprobación',
+          since: w.since,
+          text: approval.session == null ? 'Una persona pide una aprobación desde el host.' : 'El agente pide una aprobación.',
+          actions: [
+            AppButton(
+              label: 'Revisar',
+              style: AppButtonStyle.waiting,
+              expand: true,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => ApprovalScreen(hostId: approval.hostId, approvalId: approval.id, requester: approval.requester)),
+              ),
             ),
           ],
         );

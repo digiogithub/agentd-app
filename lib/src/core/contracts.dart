@@ -945,9 +945,15 @@ class HostBoard {
     this.notes = const [],
     this.backlog = false,
     this.teamMessages = const [],
+    this.approvals = const [],
   });
   final String hostId;
   final List<BoardSession> sessions;
+
+  /// Typed approvals waiting for this user's answer (alchemai-sentinel
+  /// step-up requests), oldest first; owners of agentd with the approval
+  /// transport only. The envelope is read when the card opens.
+  final List<PendingApproval> approvals;
 
   /// Unread messages of the user's mailbox.
   final int unreadHuman;
@@ -974,7 +980,50 @@ class HostBoard {
     notes: notes ?? const [],
     backlog: notes != null,
     teamMessages: teamMessages,
+    approvals: approvals,
   );
+}
+
+/// A pending typed approval of [HostBoard.approvals] (no content: the
+/// envelope is fetched and verified by the approval card).
+class PendingApproval {
+  const PendingApproval({required this.hostId, required this.id, this.requester = '', this.session, this.createdAt, this.expiresAt});
+  final String hostId;
+
+  /// The approval id on [hostId] (opaque to the app).
+  final String id;
+
+  /// A session name or `human:<user>`.
+  final String requester;
+
+  /// The requesting session; null when a person asked from a shell.
+  final String? session;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+}
+
+/// Why an approval op failed.
+enum ApprovalFailure {
+  /// It is no longer pending (answered elsewhere, expired, cancelled) or gone.
+  closed,
+
+  /// This device may not answer it.
+  forbidden,
+
+  /// The host is unreachable or its agentd has no approval transport.
+  unavailable,
+
+  /// The daemon refused the answer as malformed.
+  invalid,
+}
+
+class ApprovalException implements Exception {
+  const ApprovalException(this.failure, [this.message = '']);
+  final ApprovalFailure failure;
+  final String message;
+
+  @override
+  String toString() => 'ApprovalException(${failure.name}): $message';
 }
 
 /// A message to this user from a person of a team (board `team_messages`).
@@ -1060,6 +1109,15 @@ abstract class BoardRepository {
 
   /// Marks message [messageId] read without handing it to anyone.
   Future<void> dismissTeamMessage(String hostId, int messageId);
+
+  // Typed approvals ([HostBoard.approvals]). Throw [ApprovalException].
+
+  /// The envelope of pending approval [id], byte for byte as the requester
+  /// submitted it. [ApprovalFailure.closed] when it is no longer pending.
+  Future<String> approvalEnvelope(String hostId, String id);
+
+  /// Delivers [response] (a JSON object text, byte for byte) to approval [id].
+  Future<void> answerApproval(String hostId, String id, String response);
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,7 +1196,7 @@ abstract class DevicesRepository {
 /// What a tapped push notification points at (FCM data of the daemon's
 /// `[push]` tap, agentd 0.10.0 or later).
 class PushOpen {
-  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask, this.group, this.user, this.lease, this.resource, this.cause});
+  const PushOpen({required this.hostId, required this.session, required this.reason, this.messageId, this.team, this.ask, this.group, this.user, this.lease, this.resource, this.cause, this.approvalId});
 
   /// The saved host id the app gave at `push_register` (`host_ref`).
   final String hostId;
@@ -1172,6 +1230,10 @@ class PushOpen {
   final String? resource;
   final String? cause;
 
+  /// `approval`: the typed approval to open (its card), whether a session or
+  /// a person ([session] '') asked.
+  final String? approvalId;
+
   static const teamReasons = {'team_ask', 'team_confirm', 'team_group_request', 'team_lease', 'team_direct'};
 
   bool get isTeam => teamReasons.contains(reason);
@@ -1203,6 +1265,11 @@ class PushOpen {
         cause: opt('cause'),
       );
     }
+    if (r == 'approval') {
+      final id = opt('approval_id');
+      if (id == null) return null;
+      return PushOpen(hostId: host, session: session is String ? session : '', reason: r, approvalId: id);
+    }
     if (session is! String) return null;
     return PushOpen(hostId: host, session: session, reason: r, messageId: messageId);
   }
@@ -1230,10 +1297,10 @@ class PushOpen {
 
   @override
   bool operator ==(Object other) =>
-      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask && other.group == group && other.user == user && other.lease == lease && other.resource == resource && other.cause == cause;
+      other is PushOpen && other.hostId == hostId && other.session == session && other.reason == reason && other.messageId == messageId && other.team == team && other.ask == ask && other.group == group && other.user == user && other.lease == lease && other.resource == resource && other.cause == cause && other.approvalId == approvalId;
 
   @override
-  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user, lease, resource, cause);
+  int get hashCode => Object.hash(hostId, session, reason, messageId, team, ask, group, user, lease, resource, cause, approvalId);
 }
 
 /// Extension of an image from its signature: `png`, `jpg`, `gif` or `webp`;

@@ -11,6 +11,7 @@ import 'src/platform/app_lock_platform.dart';
 import 'src/platform/background.dart';
 import 'src/platform/push.dart';
 import 'src/stepup/approval_key.dart';
+import 'src/stepup/broker_pins.dart';
 import 'src/ui/app.dart';
 import 'src/ui/providers.dart';
 
@@ -64,6 +65,11 @@ Widget buildApp({AppData? data, SettingsStore? settingsStore, AppSettings? setti
       pushRepositoryProvider.overrideWithValue(data.push),
       if (Platform.isAndroid || Platform.isIOS) pushMessagingProvider.overrideWithValue(FirebasePushMessaging()),
       if (Platform.isAndroid || Platform.isIOS) approvalKeyProvider.overrideWithValue(ChannelApprovalKey()),
+      if (Platform.isAndroid || Platform.isIOS)
+        brokerPinsProvider.overrideWithValue(StoredBrokerPins(
+          read: () => const SecureKeyValueStore().read(StoredBrokerPins.storageKey),
+          write: (v) => const SecureKeyValueStore().write(StoredBrokerPins.storageKey, v),
+        )),
       provisionServiceProvider.overrideWithValue(data.provision),
       hostKeyPromptsProvider.overrideWithValue(data.hostKeyPrompts),
       if (Platform.isAndroid) backgroundBridgeProvider.overrideWithValue(MethodChannelBackgroundBridge()),

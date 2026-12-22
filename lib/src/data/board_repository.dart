@@ -37,6 +37,9 @@ class LiveBoardRepository implements BoardRepository {
   /// daemon refuses a subscription that names a kind it does not know).
   static const noteKind = 'note';
 
+  /// Added when `info.features` has "approval".
+  static const approvalKind = 'approval';
+
   final Map<String, _BoardHost> _boards = {};
   final Map<String, HostStatus> _status = {};
   StreamSubscription<List<HostStatus>>? _hostsSub;
@@ -53,6 +56,35 @@ class LiveBoardRepository implements BoardRepository {
     if (c == null) throw StateError('host $hostId has no reachable agentd');
     await c.reply(questionId, body, notify: notify);
     _boards[hostId]?.refresh();
+  }
+
+  @override
+  Future<String> approvalEnvelope(String hostId, String id) => _approval(hostId, (c) async {
+    final a = (await c.approvals()).where((a) => a.id == id).firstOrNull;
+    if (a == null || a.state != 'pending' || a.envelope.isEmpty) throw const ApprovalException(ApprovalFailure.closed);
+    return a.envelope;
+  });
+
+  @override
+  Future<void> answerApproval(String hostId, String id, String response) => _approval(hostId, (c) async {
+    await c.approvalAnswer(id, response);
+    _boards[hostId]?.refresh();
+  });
+
+  Future<T> _approval<T>(String hostId, Future<T> Function(AgentdClient c) op) async {
+    final c = await _clients.forHost(hostId);
+    if (c == null) throw const ApprovalException(ApprovalFailure.unavailable, 'no reachable agentd');
+    try {
+      return await op(c);
+    } on AgentdError catch (e) {
+      throw ApprovalException(switch (e.code) {
+        AgentdErrorCode.conflict || AgentdErrorCode.notFound => ApprovalFailure.closed,
+        AgentdErrorCode.forbidden => ApprovalFailure.forbidden,
+        AgentdErrorCode.invalid when e.message.contains('unknown op') => ApprovalFailure.unavailable,
+        AgentdErrorCode.invalid => ApprovalFailure.invalid,
+        _ => ApprovalFailure.unavailable,
+      }, e.message);
+    }
   }
 
   /// Runs a backlog op on [hostId] and refreshes its board.
@@ -174,6 +206,10 @@ class _BoardHost {
   /// Whether the running subscription includes the note events.
   bool _eventsWithNotes = false;
 
+  /// Whether the daemon serves typed approvals (`info.features`); null
+  /// until asked for the current client.
+  bool? _approvals;
+
   bool get watched => _listeners.isNotEmpty;
 
   Stream<HostBoard> stream() {
@@ -219,6 +255,7 @@ class _BoardHost {
     _notes = null;
     _notesDigest = null;
     _notesOff = false;
+    _approvals = null;
   }
 
   void _schedule(Duration after) {
@@ -276,7 +313,13 @@ class _BoardHost {
       }
       if (_events == null) {
         _eventsWithNotes = withNotes;
-        _events = c.subscribe(kinds: [...LiveBoardRepository.eventKinds, if (withNotes) LiveBoardRepository.noteKind]).events.listen(_on, onError: (Object _) {});
+        _approvals ??= await _hasApprovals(c);
+        if (!identical(c, _client)) return;
+        _events = c.subscribe(kinds: [
+          ...LiveBoardRepository.eventKinds,
+          if (withNotes) LiveBoardRepository.noteKind,
+          if (_approvals!) LiveBoardRepository.approvalKind,
+        ]).events.listen(_on, onError: (Object _) {});
       }
     } on AgentdError {
       // A daemon older than the board, or a caller it refuses.
@@ -295,6 +338,14 @@ class _BoardHost {
         _again = false;
         refresh();
       }
+    }
+  }
+
+  Future<bool> _hasApprovals(AgentdClient c) async {
+    try {
+      return (await c.info()).has(approvalFeature);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -345,6 +396,7 @@ class _BoardHost {
           MailEvent() ||
           TaskChangedEvent() ||
           NoteChangedEvent() ||
+          ApprovalChangedEvent() ||
           SessionLabelsEvent():
         _scheduleOnce(repo.refreshDebounce);
       default:

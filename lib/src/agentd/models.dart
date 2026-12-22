@@ -730,18 +730,55 @@ class AgentdBoardSession {
   final List<AgentdBoardQuestion> questions;
 }
 
+/// `info.features` entry of daemons that serve the typed approval transport
+/// (op `approvals`, `approval_answer`, event `approval.changed`).
+const approvalFeature = 'approval';
+
+/// One typed approval (`proto.Approval`). [envelope] is the requester's JSON
+/// text byte for byte (only in the answer of op approvals); it is never
+/// logged.
+class AgentdApproval {
+  const AgentdApproval({required this.id, this.requester = '', this.session, this.state = '', this.envelope = '', this.createdAt, this.expiresAt});
+  factory AgentdApproval.fromJson(Json j) => AgentdApproval(
+    id: _str(j['id']),
+    requester: _str(j['requester']),
+    session: _strOrNull(j['session']),
+    state: _str(j['state']),
+    envelope: _str(j['envelope']),
+    createdAt: parseGoTime(j['created_at']),
+    expiresAt: parseGoTime(j['expires_at']),
+  );
+  final String id;
+
+  /// A session name or `human:<user>`.
+  final String requester;
+
+  /// The requester session; null for a human requester.
+  final String? session;
+
+  /// pending | answered | expired | cancelled.
+  final String state;
+  final String envelope;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+}
+
 /// Answer of `board`. With `since_digest` still current: [notModified] and
 /// only the digest.
 class AgentdBoard {
-  const AgentdBoard({this.sessions = const [], this.unreadHuman = 0, this.digest = '', this.notModified = false, this.teamMessages = const []});
+  const AgentdBoard({this.sessions = const [], this.unreadHuman = 0, this.digest = '', this.notModified = false, this.teamMessages = const [], this.approvals = const []});
   factory AgentdBoard.fromJson(Json j) => AgentdBoard(
     sessions: [for (final s in _list(j['sessions'])) AgentdBoardSession.fromJson(_map(s))],
     unreadHuman: _int(j['unread_human']),
     digest: _str(j['digest']),
     notModified: _bool(j['not_modified']),
     teamMessages: [for (final m in _list(j['team_messages'])) AgentdBoardTeamMessage.fromJson(_map(m))],
+    approvals: [for (final a in _list(j['approvals'])) AgentdApproval.fromJson(_map(a))],
   );
   final List<AgentdBoardSession> sessions;
+
+  /// Pending typed approvals, oldest first, without envelopes (owners).
+  final List<AgentdApproval> approvals;
 
   /// Team messages to the caller (`team:<t>/@<user>`), agentd 0.22+ owners.
   final List<AgentdBoardTeamMessage> teamMessages;

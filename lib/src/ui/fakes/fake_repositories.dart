@@ -515,6 +515,7 @@ class FakeBoardRepository implements BoardRepository {
       notes: b.notes,
       backlog: b.backlog,
       teamMessages: b.teamMessages,
+      approvals: b.approvals,
       sessions: [
         for (final s in b.sessions)
           BoardSession(
@@ -535,6 +536,41 @@ class FakeBoardRepository implements BoardRepository {
   /// When set, assigning or dismissing a team message fails with it.
   Object? teamMessageError;
 
+  /// Envelopes of the pending approvals, by `hostId/id` (tests).
+  final Map<String, String> approvalEnvelopes = {};
+
+  /// When set, [approvalEnvelope] and [answerApproval] fail with it.
+  Object? approvalError;
+
+  @override
+  Future<String> approvalEnvelope(String hostId, String id) async {
+    calls.add(FakeCall('approvalEnvelope', id));
+    if (approvalError != null) throw approvalError!;
+    final e = approvalEnvelopes['$hostId/$id'];
+    if (e == null) throw const ApprovalException(ApprovalFailure.closed);
+    return e;
+  }
+
+  @override
+  Future<void> answerApproval(String hostId, String id, String response) async {
+    calls.add(FakeCall('answerApproval', id, arg: response));
+    if (approvalError != null) throw approvalError!;
+    if (approvalEnvelopes.remove('$hostId/$id') == null) throw const ApprovalException(ApprovalFailure.closed);
+    final b = _boards[hostId];
+    if (b == null) return;
+    _boards[hostId] = HostBoard(
+      hostId: hostId,
+      sessions: b.sessions,
+      unreadHuman: b.unreadHuman,
+      available: b.available,
+      notes: b.notes,
+      backlog: b.backlog,
+      teamMessages: b.teamMessages,
+      approvals: [for (final x in b.approvals) if (x.id != id) x],
+    );
+    _changes.add(null);
+  }
+
   /// Warning returned by the next [assignTeamMessage].
   String? teamAssignWarning;
 
@@ -551,6 +587,7 @@ class FakeBoardRepository implements BoardRepository {
       notes: b.notes,
       backlog: b.backlog,
       teamMessages: [for (final x in b.teamMessages) if (x.id != messageId) x],
+      approvals: b.approvals,
     );
     _changes.add(null);
     return m;

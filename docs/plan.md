@@ -864,3 +864,20 @@ agentd 0.22.0 was out.
   after a new enrolment, prompt texts. Push latency (SEN-US-0089): plan in `docs/approval-key.md`,
   not run.
 
+## Approval card (1.32.0, 2026-12-22, SEN-US-0100)
+
+- Request wire brought to sentinel's final contract: `scripts[].text`, `allows[]`, Display rule
+  `<U+XXXX>` (`displayText`); 21 request and 16 display vectors copied from alchemai-sentinel.
+- Transport through agentd typed approvals: `AgentdClient.approvals` / `approvalAnswer`, event
+  `approval.changed`, board `approvals`; `BoardRepository.approvalEnvelope` / `answerApproval`
+  (`ApprovalException`). Subscribed to `approval` only when `info.features` has it (an older daemon
+  refuses unknown kinds).
+- Panel: `ApprovalWaiting` first in the waiting list. Push `approval` (session optional):
+  `PushOpen.approvalId`, Android receiver branch before the team and session ones (plain alert, no
+  Reply, never in the car), tap opens `ApprovalScreen`.
+- Decisions: approve gated on the end of a non-lazy card having been on screen; deny only for a
+  verified request (the deny envelope needs the request id); pins keyed by broker kid, recomputed
+  from the SPKI on load; one approval key for every broker until attestation (part A) adds one key
+  per broker kid.
+- Out of scope (José answered #5216, the card only): enrolment, attestation, accessibility pass.
+

@@ -334,6 +334,21 @@ class AgentdClient {
   Future<AgentdBoard> board({String? sinceDigest}) async =>
       AgentdBoard.fromJson(await _callMap('board', compactArgs({'since_digest': sinceDigest})));
 
+  // ---- Typed approvals (agentd approvals.md; info.features "approval") ----
+
+  /// The approvals in [states] (default pending), oldest first, with their
+  /// envelopes and never their responses.
+  Future<List<AgentdApproval>> approvals({List<String>? states}) async {
+    final m = await _callMap('approvals', compactArgs({'states': states}));
+    final l = m['approvals'];
+    return [if (l is List) for (final a in l) if (a is Map<String, Object?>) AgentdApproval.fromJson(a)];
+  }
+
+  /// Delivers [response] (a JSON object text, sent byte for byte) to the
+  /// pending approval [id]. `conflict` when it is no longer pending.
+  Future<AgentdApproval> approvalAnswer(String id, String response) async =>
+      AgentdApproval.fromJson(await _callMap('approval_answer', {'id': id, 'response': response}));
+
   /// The task list of session [name] (agents write it; humans only read).
   Future<AgentdTasksResult> tasks(String name) async => AgentdTasksResult.fromJson(await _callMap('tasks', {'name': name}));
 

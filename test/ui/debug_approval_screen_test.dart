@@ -30,7 +30,7 @@ void main() {
     await tap(t, 'debug-approval-sample');
     expect(find.byKey(const ValueKey('debug-approval-card')), findsOneWidget);
     // bidi override in the sample argv is shown escaped
-    expect(find.textContaining(r'evil\u{202E}txt.sh'), findsOneWidget);
+    expect(find.textContaining('evil<U+202E>txt.sh'), findsOneWidget);
     expect(find.textContaining('(lo dice el agente)'), findsOneWidget);
     await tap(t, 'debug-approval-approve');
     expect(key.prompts, 1);

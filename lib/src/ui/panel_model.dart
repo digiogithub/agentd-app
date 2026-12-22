@@ -47,6 +47,20 @@ class TeamMessageWaiting extends WaitingItem {
   DateTime? get since => message.createdAt;
 }
 
+/// A typed approval (alchemai-sentinel step-up request) to approve or deny
+/// on its card.
+class ApprovalWaiting extends WaitingItem {
+  const ApprovalWaiting(this.approval);
+  final PendingApproval approval;
+
+  @override
+  String get hostId => approval.hostId;
+  @override
+  String get name => approval.session ?? approval.requester;
+  @override
+  DateTime? get since => approval.createdAt;
+}
+
 /// A menu on the agent's terminal (permission, question, plan).
 class MenuWaiting extends WaitingItem {
   const MenuWaiting(this.session);
@@ -79,7 +93,8 @@ class BlockedWaiting extends WaitingItem {
 class PanelData {
   const PanelData({this.waiting = const [], this.agents = const [], this.inProgress = 0, this.pending = 0});
 
-  /// Questions, then team messages, then terminal menus, then blocked tasks.
+  /// Approvals, then questions, then team messages, then terminal menus,
+  /// then blocked tasks.
   final List<WaitingItem> waiting;
   final List<BoardSession> agents;
 
@@ -116,11 +131,13 @@ PanelData buildPanel({required Iterable<HostBoard> boards, required List<AgentSe
   final withBoard = <String>{};
   final agents = <BoardSession>[];
   final teamMessages = <WaitingItem>[];
+  final approvals = <WaitingItem>[];
   for (final b in boards) {
     if (!b.available || !shown(b.hostId)) continue;
     withBoard.add(b.hostId);
     agents.addAll(b.sessions);
     teamMessages.addAll(b.teamMessages.map(TeamMessageWaiting.new));
+    approvals.addAll(b.approvals.map(ApprovalWaiting.new));
   }
   for (final s in sessions) {
     if (s.source != SessionSource.agentd || !shown(s.hostId) || withBoard.contains(s.hostId)) continue;
@@ -144,7 +161,7 @@ PanelData buildPanel({required Iterable<HostBoard> boards, required List<AgentSe
   ]..sort(byTime);
 
   return PanelData(
-    waiting: [...questions, ...(teamMessages..sort(byTime)), ...menus, ...blocked],
+    waiting: [...(approvals..sort(byTime)), ...questions, ...(teamMessages..sort(byTime)), ...menus, ...blocked],
     agents: [for (final r in ranked) r.$3],
     inProgress: agents.fold(0, (n, a) => n + a.count(TaskStatus.inProgress)),
     pending: agents.fold(0, (n, a) => n + a.count(TaskStatus.pending)),

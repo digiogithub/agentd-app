@@ -49,7 +49,48 @@ create and enrol again), `software_key`, `no_key`, `busy`, `biometric`, `keystor
   `denyEnvelope` is unsigned (contract).
 - The encoder is used only to check and to build samples; the bytes approved are always the
   received ones.
-- `escapeForDisplay` shows control, bidirectional and invisible formatting characters as `\u{XXXX}`.
+- The request carries `scripts[].text` (the whole pinned script or `""`; refused when its SHA-256
+  is not `sha256` or it is over 16 KiB) and `allows[]` (window commands: effect `read|modify`,
+  printable-ASCII `command`, clean absolute `dirs`, `open`; only for a window, at least one, the
+  request effect is the worst of them).
+- `displayText(s, lines:)` is the contract's Display rule (Go `stepup.Display`): an allow-list
+  (printable ASCII and the Latin-1 letters stay), a tab is `→` plus three spaces, a newline is one
+  only in script text, everything else `<U+XXXX>` (runs `<U+XXXX*n>`), and `<U+` itself is
+  `<U+003C>`. Shared cases: `test/stepup/testdata/display-vectors.json`.
+
+## Approval card (SEN-US-0100, `ui/screens/approval_screen.dart`)
+
+Transport: agentd's typed approvals (agentd `docs/design/api/approvals.md`). The board carries the
+pending approvals (`HostBoard.approvals`, no envelope; the Panel lists them first as
+**Aprobación** cards); the board repository subscribes to `approval` events when `info.features`
+has `approval`. Opening a card reads the envelope with op `approvals`, picks the pinned broker by
+the kid the envelope names (`stepup/broker_pins.dart`, secure storage), verifies it, and draws only
+the verified request:
+
+- Always host, kind, effect, project, profile, user, secrets, duration; `declared` under
+  "Declarado por quien pide (no verificado)". `run`: argv one argument per numbered line, cwd, and
+  for each script its path, the first 16 digits of the digest, the number of lines and the whole
+  text, or the warning that the text is not shown. `window`: every allowed command with its effect
+  and dirs, and the warning on `open` ones. `export`: the value cannot be taken back.
+- Duration (`stepup/card_text.dart`): "Puede ejecutarse una vez, en cualquier momento hasta las
+  HH:MM (en N h). Si entonces sigue en marcha, se detiene."; n uses, "Destruye algo." for
+  `destroy`, the line on files past one hour, the date when it is not today. It counts from the
+  phone's clock and is redrawn every 15 s; never "runs now".
+- Every request string goes through the Display rule, in JetBrains Mono with ligatures off, left
+  to right, wrapped; a wrapped line has no gutter mark, so it never looks like a new line. Nothing
+  is cut; the card is not lazy.
+- **Aprobar con huella** is enabled only when the request verified, is not past `expires`, and the
+  end of the card has been on screen; one biometric prompt signs the received bytes and the
+  response goes back with op `approval_answer`. **Rechazar** is one tap, no prompt. An unknown
+  broker, a bad signature or a refused request shows the reason and no card. `created` more than
+  2 minutes ahead warns about the clock.
+- Push `reason: approval` (with or without `session`): Android draws a plain alert (no Reply, not
+  in the car) whose tap opens the card; `resolved` with `resolves: approval` removes it. Tapping a
+  system-drawn push opens the card too.
+
+Not done yet: enrolment (QR, comparison code, attestation): until then a debug build pins a broker
+by pasting its SPKI in the debug screen; a release build has no way to pin one, so its cards say
+the broker is unknown. Accessibility pass (very long argv, large text) and iOS key.
 
 ## Debug screen
 
@@ -58,6 +99,8 @@ none of its strings are in a release `libapp.so`). It creates and deletes the ke
 and the SPKI for enrolment), builds a sample request signed by a throwaway in-app broker (with a
 bidi override in the argv to see the escaping), verifies a pasted broker SPKI + envelope, and
 approves (fingerprint) or denies, showing the output envelope and the time the prompt took.
+**Fijar este broker** pins the pasted SPKI for the approval card; **Brokers fijados** lists and
+removes pins.
 
 To try it on a phone: `flutter run --debug` (or install a debug APK), then Ajustes > Depuración.
 

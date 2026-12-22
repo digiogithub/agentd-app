@@ -2,7 +2,8 @@
 // SEN-US-0088): create / delete the biometric-bound key, sign a sample request
 // from a throwaway in-app broker, or verify and approve a pasted broker
 // envelope. Reached from Ajustes only when kDebugMode, so release builds drop
-// it. Shows no secret values (requests carry secret names only).
+// it. Shows no secret values (requests carry secret names only). Until
+// enrolment exists, it also pins a broker SPKI for the approval card.
 
 import 'dart:async';
 import 'dart:convert';
@@ -13,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../stepup/approval_key.dart';
+import '../../stepup/broker_pins.dart';
 import '../../stepup/stepup.dart';
 import '../../team/codec.dart' show b64urlDecode, b64urlEncode;
 import '../../team/device_key.dart' show SoftwareDeviceKey;
@@ -38,10 +40,14 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
 
   ApprovalKeyPort get _port => ref.read(approvalKeyProvider);
 
+  /// Brokers the approval card accepts (until enrolment exists, pinned here).
+  List<PinnedBroker> _pins = const [];
+
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    unawaited(_loadPins());
   }
 
   @override
@@ -83,6 +89,24 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
       });
     }
   }
+
+  Future<void> _loadPins() async {
+    final l = await ref.read(brokerPinsProvider).list();
+    if (mounted) setState(() => _pins = l);
+  }
+
+  Future<void> _pinPasted() => _run(() async {
+        final p = PinnedBroker.fromSpki(b64urlDecode(_spki.text.trim()), pinnedAt: DateTime.now());
+        await ref.read(brokerPinsProvider).pin(p);
+        setState(() => _log = 'Broker fijado: ${p.kid}. Sus peticiones abren la tarjeta de aprobación.');
+        await _loadPins();
+      });
+
+  Future<void> _unpin(String kid) => _run(() async {
+        await ref.read(brokerPinsProvider).remove(kid);
+        setState(() => _log = 'Broker quitado: $kid.');
+        await _loadPins();
+      });
 
   Future<void> _create() => _run(() async {
         final k = await _port.ensure();
@@ -193,7 +217,7 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
         if (r.kind == StepUpKind.export) _row('', 'Entrega el valor: no se puede recuperar.'),
         _row('proyecto', '${displayText(r.project)} / ${displayText(r.profile)}'),
         _row('secretos', r.secrets.map(displayText).join(', ')),
-        if (r.argv.isNotEmpty) _row('argv', r.argv.map(displayText).join(' ')),
+        if (r.argv.isNotEmpty) _row('argv', r.argv.map(displayText).join('\n')),
         _row('cwd · user', '${displayText(r.cwd)} · ${displayText(r.user)}'),
         _row('ttl · usos', '${r.ttlSeconds} s$end · ${r.uses}'),
         _row('declarado', '${displayText(r.declaredSession)}: ${displayText(r.declaredReason)} (lo dice el agente)'),
@@ -234,6 +258,22 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
               LabeledField(label: 'Sobre del broker (JSON)', child: AppTextField(controller: _envelope, mono: true, maxLines: 4, hint: '{"v":2,…}')),
               const SizedBox(height: 8),
               AppButton(label: 'Verificar sobre pegado', style: AppButtonStyle.outline, onPressed: _busy ? null : _verifyPasted),
+              const SizedBox(height: 8),
+              AppButton(
+                key: const ValueKey('debug-approval-pin'),
+                label: 'Fijar este broker',
+                style: AppButtonStyle.outline,
+                onPressed: _busy ? null : _pinPasted,
+              ),
+              const SizedBox(height: 14),
+              const SectionLabel('Brokers fijados'),
+              const SizedBox(height: 6),
+              if (_pins.isEmpty) Text('Ninguno.', style: AppText.caption),
+              for (final p in _pins)
+                Row(key: ValueKey('debug-approval-pin-${p.kid}'), children: [
+                  Expanded(child: Text(p.kid, style: AppFonts.mono(size: 12.5))),
+                  AppButton(label: 'Quitar', style: AppButtonStyle.outline, onPressed: _busy ? null : () => _unpin(p.kid)),
+                ]),
               if (pending != null) ...[
                 const SizedBox(height: 16),
                 _card(pending.request),
