@@ -14,6 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 final List<Map<String, dynamic>> vectors =
     (jsonDecode(File('test/stepup/testdata/vectors.json').readAsStringSync()) as List).cast<Map<String, dynamic>>();
 
+// Display rule cases of alchemai-sentinel display-vectors.json (copied unchanged).
+final List<Map<String, dynamic>> displayVectors =
+    (jsonDecode(File('test/stepup/testdata/display-vectors.json').readAsStringSync()) as List).cast<Map<String, dynamic>>();
+
 Uint8List b(String s) => Uint8List.fromList(utf8.encode(s));
 
 String envelope({required Uint8List request, required String broker, required Uint8List sig, Map<String, Object?> extra = const {}}) =>
@@ -52,6 +56,9 @@ StepUpRequest sample(String brokerKid, {DateTime? now, StepUpKind kind = StepUpK
     cwd: '/srv/demo',
     user: 'sentinel-run',
     scripts: const [],
+    allows: kind == StepUpKind.window
+        ? const [StepUpAllowed(effect: StepUpEffect.modify, command: '/usr/bin/aws ecs update-service', dirs: ['/srv/demo'])]
+        : const [],
     ttlSeconds: 900,
     uses: kind == StepUpKind.window ? 0 : 1,
     declaredSession: 'claude@demo',
@@ -107,7 +114,8 @@ void main() {
       final r = parseRequest(b(vectors.first['request'] as String));
       expect(r.argv.last, contains('<b>&'));
       expect(r.argv.last, contains('\u202e'));
-      expect(escapeForDisplay(r.argv.last), contains(r'\u{202E}'));
+      expect(displayText(r.argv.last), contains('<U+202E>'));
+      expect(r.scripts.single.text, isNotEmpty);
       expect(r.scripts.single.path, '/srv/demo/x.sh');
       expect(r.declaredSession, 'claude@demo');
     });
@@ -236,6 +244,25 @@ void main() {
         );
         expect(() => encodeRequest(big), throwsA(isA<StepUpException>().having((e) => e.code, 'code', 'too_large')));
       });
+    });
+  });
+
+  group('display rule (display-vectors.json)', () {
+    for (final v in displayVectors) {
+      test(v['name'] as String, () {
+        expect(displayText(v['in'] as String, lines: v['lines'] as bool), v['out']);
+      });
+    }
+  });
+
+  group('cleanPath mirrors Go path.Clean', () {
+    test('cases', () {
+      expect(cleanPath('/srv/web'), '/srv/web');
+      expect(cleanPath('/srv/web/'), '/srv/web');
+      expect(cleanPath('/srv//web'), '/srv/web');
+      expect(cleanPath('/srv/./web/../x'), '/srv/x');
+      expect(cleanPath('/..'), '/');
+      expect(cleanPath('/'), '/');
     });
   });
 

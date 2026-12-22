@@ -1,0 +1,98 @@
+[
+  {
+    "name": "plain",
+    "in": "/usr/bin/aws \"a\" \\d+ ~|\u003cb\u003e\u0026",
+    "lines": false,
+    "out": "/usr/bin/aws \"a\" \\d+ ~|\u003cb\u003e\u0026"
+  },
+  {
+    "name": "letters",
+    "in": "¡Año, ¿qué? 1º × ÷",
+    "lines": false,
+    "out": "¡Año, ¿qué? 1º \u003cU+00D7\u003e \u003cU+00F7\u003e"
+  },
+  {
+    "name": "newline in a field",
+    "in": "a\nb",
+    "lines": false,
+    "out": "a\u003cU+000A\u003eb"
+  },
+  {
+    "name": "newline in a script",
+    "in": "a\nb\n",
+    "lines": true,
+    "out": "a\nb\n"
+  },
+  {
+    "name": "carriage return",
+    "in": "rm -rf /\r# harmless\n",
+    "lines": true,
+    "out": "rm -rf /\u003cU+000D\u003e# harmless\n"
+  },
+  {
+    "name": "tab",
+    "in": "\tx\t",
+    "lines": true,
+    "out": "→   x→   "
+  },
+  {
+    "name": "arrow",
+    "in": "→   x",
+    "lines": true,
+    "out": "\u003cU+2192\u003e   x"
+  },
+  {
+    "name": "bidirectional",
+    "in": "a‮b⁦c‏",
+    "lines": false,
+    "out": "a\u003cU+202E\u003eb\u003cU+2066\u003ec\u003cU+200F\u003e"
+  },
+  {
+    "name": "invisible",
+    "in": "a​b­cㅤd﻿️⠀ ",
+    "lines": false,
+    "out": "a\u003cU+200B\u003eb\u003cU+00AD\u003ec\u003cU+3164\u003ed\u003cU+FEFF\u003e\u003cU+FE0F\u003e\u003cU+2800\u003e\u003cU+00A0\u003e"
+  },
+  {
+    "name": "control",
+    "in": "\u001b[2J\u2028",
+    "lines": true,
+    "out": "\u003cU+001B\u003e[2J\u003cU+007F\u003e\u003cU+0085\u003e\u003cU+2028\u003e"
+  },
+  {
+    "name": "another alphabet",
+    "in": "аpt",
+    "lines": false,
+    "out": "\u003cU+0430\u003ept"
+  },
+  {
+    "name": "combining mark",
+    "in": "é",
+    "lines": false,
+    "out": "e\u003cU+0301\u003e"
+  },
+  {
+    "name": "above the basic plane",
+    "in": "😀󠁁",
+    "lines": false,
+    "out": "\u003cU+1F600\u003e\u003cU+E0041\u003e"
+  },
+  {
+    "name": "run",
+    "in": "# ────━",
+    "lines": true,
+    "out": "# \u003cU+2500*4\u003e\u003cU+2501\u003e"
+  },
+  {
+    "name": "imitation",
+    "in": "\u003cU+202E\u003e \u003cU+2500*4\u003e \u003c\u003cU+ \u003cU",
+    "lines": false,
+    "out": "\u003cU+003C\u003eU+202E\u003e \u003cU+003C\u003eU+2500*4\u003e \u003c\u003cU+003C\u003eU+ \u003cU"
+  },
+  {
+    "name": "empty",
+    "in": "",
+    "lines": true,
+    "out": ""
+  }
+]

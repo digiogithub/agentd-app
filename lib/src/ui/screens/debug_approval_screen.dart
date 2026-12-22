@@ -188,15 +188,15 @@ class _DebugApprovalScreenState extends ConsumerState<DebugApprovalScreen> {
     return AppCard(
       key: const ValueKey('debug-approval-card'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _row('host', escapeForDisplay(r.host)),
+        _row('host', displayText(r.host)),
         _row('tipo', '${r.kind.name} · ${r.effect.name}'),
         if (r.kind == StepUpKind.export) _row('', 'Entrega el valor: no se puede recuperar.'),
-        _row('proyecto', '${escapeForDisplay(r.project)} / ${escapeForDisplay(r.profile)}'),
-        _row('secretos', r.secrets.map(escapeForDisplay).join(', ')),
-        if (r.argv.isNotEmpty) _row('argv', r.argv.map(escapeForDisplay).join(' ')),
-        _row('cwd · user', '${escapeForDisplay(r.cwd)} · ${escapeForDisplay(r.user)}'),
+        _row('proyecto', '${displayText(r.project)} / ${displayText(r.profile)}'),
+        _row('secretos', r.secrets.map(displayText).join(', ')),
+        if (r.argv.isNotEmpty) _row('argv', r.argv.map(displayText).join(' ')),
+        _row('cwd · user', '${displayText(r.cwd)} · ${displayText(r.user)}'),
         _row('ttl · usos', '${r.ttlSeconds} s$end · ${r.uses}'),
-        _row('declarado', '${escapeForDisplay(r.declaredSession)}: ${escapeForDisplay(r.declaredReason)} (lo dice el agente)'),
+        _row('declarado', '${displayText(r.declaredSession)}: ${displayText(r.declaredReason)} (lo dice el agente)'),
         _row('caduca', r.expires),
       ]),
     );

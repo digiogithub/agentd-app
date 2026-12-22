@@ -12,6 +12,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:pointycastle/digests/sha256.dart';
+
 import '../team/codec.dart' show b64urlDecode, b64urlEncode;
 import '../team/errors.dart';
 import '../team/keys.dart';
@@ -27,6 +29,10 @@ const maxRequestSize = 64 << 10;
 
 /// Random bytes in a nonce.
 const nonceSize = 32;
+
+/// Largest script text carried in a request (bytes of UTF-8), as the broker's
+/// MaxScriptText. A longer script travels with `text` = "".
+const maxScriptText = 16 << 10;
 
 /// Why a step-up request or envelope was refused. [code] is stable:
 /// `envelope` (malformed envelope), `version`, `unknown_broker` (not the
@@ -53,12 +59,33 @@ enum StepUpEffect { read, modify, destroy }
 
 /// A script the command runs, pinned by content.
 class StepUpScript {
-  const StepUpScript({required this.path, required this.sha256});
+  const StepUpScript({required this.path, required this.sha256, this.text = ''});
 
   final String path;
 
   /// Lowercase hex SHA-256 of the script.
   final String sha256;
+
+  /// The whole pinned content, or "" when it is over [maxScriptText] or not
+  /// UTF-8 (the card then warns that the user approves content not shown).
+  final String text;
+}
+
+/// One command a window lets run (Go `stepup.Allowed`).
+class StepUpAllowed {
+  const StepUpAllowed({required this.effect, required this.command, required this.dirs, this.open = false});
+
+  /// `read` or `modify`; never `destroy`.
+  final StepUpEffect effect;
+
+  /// One line of printable ASCII in the broker's command syntax.
+  final String command;
+
+  /// Allowed working directories: at least one, clean and absolute.
+  final List<String> dirs;
+
+  /// The program may run code or configuration from its working directory.
+  final bool open;
 }
 
 /// A step-up v2 request, as parsed from verified bytes. Field order and names
@@ -77,6 +104,7 @@ class StepUpRequest {
     required this.cwd,
     required this.user,
     required this.scripts,
+    this.allows = const [],
     required this.ttlSeconds,
     required this.uses,
     required this.declaredSession,
@@ -104,6 +132,9 @@ class StepUpRequest {
   /// Execution user.
   final String user;
   final List<StepUpScript> scripts;
+
+  /// What a window lets run; empty for the other kinds.
+  final List<StepUpAllowed> allows;
 
   /// Grant duration, counted from the approval.
   final int ttlSeconds;
@@ -234,7 +265,7 @@ String denyEnvelope(StepUpRequest r) => jsonEncode({'v': stepUpVersion, 'id': r.
 
 const _fields = [
   'v', 'id', 'host', 'broker', 'kind', 'project', 'profile', 'effect', 'secrets', 'argv', 'cwd', 'user', //
-  'scripts', 'ttl_s', 'uses', 'declared', 'nonce', 'created', 'expires',
+  'scripts', 'allows', 'ttl_s', 'uses', 'declared', 'nonce', 'created', 'expires',
 ];
 
 Never _invalid(String m) => throw StepUpException('invalid', m);
@@ -316,14 +347,29 @@ StepUpRequest parseRequest(Uint8List bytes) {
   if (scriptsRaw is! List) _invalid('scripts is not a list');
   final scripts = <StepUpScript>[];
   for (final s in scriptsRaw) {
-    if (s is! Map<String, Object?> || s.length != 2) _invalid('bad script');
-    final path = _str(s, 'path');
-    final sum = _str(s, 'sha256');
-    if (!path.startsWith('/') || !_hex64.hasMatch(sum)) _invalid('bad script');
-    scripts.add(StepUpScript(path: path, sha256: sum));
+    _exactKeys(s, const {'path', 'sha256', 'text'}, 'script');
+    s as Map<String, Object?>;
+    scripts.add(StepUpScript(path: _str(s, 'path'), sha256: _str(s, 'sha256'), text: _str(s, 'text')));
+  }
+  final allowsRaw = raw['allows'];
+  if (allowsRaw is! List) _invalid('allows is not a list');
+  final allows = <StepUpAllowed>[];
+  for (final a in allowsRaw) {
+    _exactKeys(a, const {'effect', 'command', 'dirs', 'open'}, 'allowed command');
+    a as Map<String, Object?>;
+    final name = _str(a, 'effect');
+    final open = a['open'];
+    if (open is! bool) _invalid('open is not a boolean');
+    allows.add(StepUpAllowed(
+      effect: StepUpEffect.values.where((e) => e.name == name).firstOrNull ?? _invalid('unknown effect'),
+      command: _str(a, 'command'),
+      dirs: _strings(a, 'dirs'),
+      open: open,
+    ));
   }
   final declared = raw['declared'];
-  if (declared is! Map<String, Object?> || declared.length != 2) _invalid('bad declared');
+  _exactKeys(declared, const {'session', 'reason'}, 'declared');
+  declared as Map<String, Object?>;
   final r = StepUpRequest(
     id: _str(raw, 'id'),
     host: _str(raw, 'host'),
@@ -337,6 +383,7 @@ StepUpRequest parseRequest(Uint8List bytes) {
     cwd: _str(raw, 'cwd'),
     user: _str(raw, 'user'),
     scripts: scripts,
+    allows: allows,
     ttlSeconds: _int(raw, 'ttl_s'),
     uses: _int(raw, 'uses'),
     declaredSession: _str(declared, 'session'),
@@ -351,6 +398,10 @@ StepUpRequest parseRequest(Uint8List bytes) {
     throw const StepUpException('not_canonical', 'request bytes are not canonical');
   }
   return r;
+}
+
+void _exactKeys(Object? o, Set<String> keys, String what) {
+  if (o is! Map<String, Object?> || o.length != keys.length || !o.keys.every(keys.contains)) _invalid('bad $what');
 }
 
 bool _equal(Uint8List a, Uint8List b) {
@@ -373,6 +424,18 @@ void validateRequest(StepUpRequest r) {
   if (r.project.isEmpty) _invalid('project is empty');
   for (final s in r.scripts) {
     if (!s.path.startsWith('/') || !_hex64.hasMatch(s.sha256)) _invalid('script');
+    if (s.text.isNotEmpty) {
+      final b = utf8.encode(s.text);
+      if (b.length > maxScriptText || _hex(SHA256Digest().process(Uint8List.fromList(b))) != s.sha256) {
+        _invalid('the text of a script is not the pinned one');
+      }
+    }
+  }
+  for (final s in [
+    r.host, r.project, r.profile, r.cwd, r.user, r.declaredSession, r.declaredReason, ...r.secrets, ...r.argv, //
+    for (final s in r.scripts) ...[s.path, s.text],
+  ]) {
+    if (s.contains('\u0000')) _invalid('a field is not clean UTF-8 text');
   }
   if (r.secrets.any((s) => s.isEmpty)) _invalid('empty secret name');
   if (r.ttlSeconds <= 0) _invalid('ttl');
@@ -389,10 +452,56 @@ void validateRequest(StepUpRequest r) {
     case StepUpKind.export:
       if (r.secrets.isEmpty || r.argv.isNotEmpty || r.uses != 1) _invalid('export needs secrets, one use and no argv');
   }
+  _validateAllows(r);
   final created = _time(r.created, 'created');
   final expires = _time(r.expires, 'expires');
   if (!expires.isAfter(created)) _invalid('created or expires');
 }
+
+void _validateAllows(StepUpRequest r) {
+  if (r.kind != StepUpKind.window) {
+    if (r.allows.isNotEmpty) _invalid('only a window has a list of allowed commands');
+    return;
+  }
+  var worst = StepUpEffect.read;
+  for (final a in r.allows) {
+    switch (a.effect) {
+      case StepUpEffect.read:
+        break;
+      case StepUpEffect.modify:
+        worst = StepUpEffect.modify;
+      case StepUpEffect.destroy:
+        _invalid('effect destroy in a window');
+    }
+    if (a.command.isEmpty || a.command.codeUnits.any((c) => c < 0x20 || c > 0x7e)) {
+      _invalid('an allowed command is not printable ASCII');
+    }
+    if (a.dirs.isEmpty) _invalid('an allowed command has no directory');
+    for (final d in a.dirs) {
+      if (!d.startsWith('/') || cleanPath(d) != d || d.contains('\u0000')) _invalid('directory of an allowed command');
+    }
+  }
+  if (r.allows.isEmpty || worst != r.effect) {
+    _invalid('a window needs its allowed commands, and the worst of their effects');
+  }
+}
+
+/// Go `path.Clean` for absolute slash paths: one slash between elements, no
+/// `.`, `..` resolved, no trailing slash except the root.
+String cleanPath(String p) {
+  final out = <String>[];
+  for (final e in p.split('/')) {
+    if (e.isEmpty || e == '.') continue;
+    if (e == '..') {
+      if (out.isNotEmpty) out.removeLast();
+    } else {
+      out.add(e);
+    }
+  }
+  return p.startsWith('/') ? '/${out.join('/')}' : (out.isEmpty ? '.' : out.join('/'));
+}
+
+String _hex(Uint8List b) => [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
 
 // --- canonical encoding (Go encoding/json, SetEscapeHTML(false)) ------------
 
@@ -423,7 +532,8 @@ Uint8List encodeRequest(StepUpRequest r) {
   field('argv', strs(r.argv));
   field('cwd', goJsonString(r.cwd));
   field('user', goJsonString(r.user));
-  field('scripts', '[${r.scripts.map((s) => '{"path":${goJsonString(s.path)},"sha256":${goJsonString(s.sha256)}}').join(',')}]');
+  field('scripts', '[${r.scripts.map((s) => '{"path":${goJsonString(s.path)},"sha256":${goJsonString(s.sha256)},"text":${goJsonString(s.text)}}').join(',')}]');
+  field('allows', '[${r.allows.map((a) => '{"effect":${goJsonString(a.effect.name)},"command":${goJsonString(a.command)},"dirs":${strs(a.dirs)},"open":${a.open}}').join(',')}]');
   field('ttl_s', '${r.ttlSeconds}');
   field('uses', '${r.uses}');
   field('declared', '{"session":${goJsonString(r.declaredSession)},"reason":${goJsonString(r.declaredReason)}}');
@@ -480,12 +590,36 @@ String goJsonString(String s) {
 
 // --- display ----------------------------------------------------------------
 
-final _unsafe = RegExp('[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]');
+bool _shown(int r) =>
+    (r >= 0x20 && r <= 0x7e) || (r >= 0xc0 && r <= 0xff && r != 0xd7 && r != 0xf7) || r == 0xa1 || r == 0xaa || r == 0xba || r == 0xbf;
 
-/// [s] with control, bidirectional and invisible formatting characters shown
-/// as `\u{XXXX}` escapes, so a card never draws text that reads differently
-/// from what runs (contract: "What the phone must do", 3).
-String escapeForDisplay(String s) => s.replaceAllMapped(_unsafe, (m) {
-      final c = m[0]!.codeUnitAt(0);
-      return '\\u{${c.toRadixString(16).toUpperCase().padLeft(4, '0')}}';
-    });
+/// [s] as the card must draw it (contract "Display rule", Go `stepup.Display`,
+/// cases in `display-vectors.json`). An allow-list: printable ASCII and the
+/// Latin-1 letters stay; U+000A is a new line only when [lines] (script text);
+/// a tab is an arrow and three spaces; everything else is `<U+XXXX>`, a run
+/// of n > 1 equal ones `<U+XXXX*n>`; a `<` followed by `U+` is `<U+003C>`.
+String displayText(String s, {bool lines = false}) {
+  final rs = s.runes.toList();
+  final b = StringBuffer();
+  String code(int r) => r.toRadixString(16).toUpperCase().padLeft(4, '0');
+  for (var i = 0; i < rs.length; i++) {
+    final r = rs[i];
+    if (r == 0x0a && lines) {
+      b.write('\n');
+    } else if (r == 0x09) {
+      b.write('\u2192   ');
+    } else if (r == 0x3c && i + 2 < rs.length && rs[i + 1] == 0x55 && rs[i + 2] == 0x2b) {
+      b.write('<U+003C>');
+    } else if (_shown(r)) {
+      b.writeCharCode(r);
+    } else {
+      var n = 1;
+      while (i + 1 < rs.length && rs[i + 1] == r) {
+        i++;
+        n++;
+      }
+      b.write(n == 1 ? '<U+${code(r)}>' : '<U+${code(r)}*$n>');
+    }
+  }
+  return b.toString();
+}
