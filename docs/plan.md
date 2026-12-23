@@ -896,3 +896,24 @@ agentd 0.22.0 was out.
 - Sentinel review (#5261): the requester header came from agentd unverified: now inside the "not
   verified" block through the Display rule.
 
+## Panel refresh on resume (1.33.1, 2026-12-23)
+
+Found in the first live step-up test: an approval pending while the app was in the background
+did not show on the Panel. The relay client of a host is the same object across relay
+reconnects, so the host coming back did not refresh its board; the board then waited for its
+event subscription, which had backed off to 30 s while every dial failed in the background
+and often failed once more on resume, before the relay link was up. The foreground windows
+(20 to 40 s) were shorter than that.
+
+- `AgentdSubscription.wake()`: a subscription sleeping in its backoff reconnects now and its
+  backoff starts again from the minimum. No effect while connected.
+- `BoardRepository.refreshAll()`: every watched board wakes its subscription and is fetched at
+  once; it completes when the fetches are done. `_BoardHost.refresh()` now returns that future
+  (one fetch at a time, a call during one runs another after it).
+- The app calls it on `AppLifecycleState.resumed`; the Panel has pull-to-refresh
+  (`RefreshIndicator`, also on the empty state).
+- Tests: an approval that came while away shows at once after `refreshAll` (and the
+  subscription reconnects in under a second, which fails without the wake); one answered or
+  expired meanwhile goes away; a host that comes back online is asked at once; pull-to-refresh
+  and resume call `refreshAll`.
+

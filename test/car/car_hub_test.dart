@@ -331,5 +331,8 @@ class _SlowBoard implements BoardRepository {
   Future<void> answer(String hostId, int questionId, String body, {bool notify = true}) => inner.answer(hostId, questionId, body, notify: notify);
 
   @override
+  Future<void> refreshAll() => inner.refreshAll();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

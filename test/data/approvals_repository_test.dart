@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agentd_app/src/agentd/agentd.dart' show AgentdTransportError;
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/data/data.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,5 +116,60 @@ void main() {
     await refused('forbidden', ApprovalFailure.forbidden);
     await refused('invalid', ApprovalFailure.invalid);
     await refused('invalid', ApprovalFailure.unavailable, 'unknown op "approval_answer"');
+  });
+
+  group('resume and relay reconnect', () {
+    // A long retry: only the wake can bring the board back in time.
+    setUp(() => repo = LiveBoardRepository(hosts: hosts, clients: clients, refreshDebounce: const Duration(milliseconds: 10), retry: const Duration(minutes: 5)));
+
+    // Drops the event connection while dials fail, as with the app in the
+    // background, until the subscription sits in a 2 s backoff.
+    Future<void> offline() async {
+      d.dialError = const AgentdTransportError('relay down');
+      final dials = d.dials;
+      await bus!.close();
+      await eventually(() => d.dials >= dials + 2);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    test('an approval that came while away shows at once, not after the backoff', () async {
+      board = {...boardJson(), 'approvals': <Object?>[]};
+      final out = watch();
+      await eventually(() => out.isNotEmpty && bus != null);
+      expect(out.last.approvals, isEmpty);
+      await offline();
+      board = {...boardJson(digest: 'b2'), 'approvals': [approvalJson()]};
+      d.dialError = null;
+      final subscribes = d.requests.where((r) => r['op'] == 'subscribe').length;
+      final watch0 = Stopwatch()..start();
+      await repo.refreshAll();
+      // The board streams deliver asynchronously.
+      await eventually(() => out.last.approvals.isNotEmpty, timeout: const Duration(milliseconds: 300));
+      expect(out.last.approvals.single.id, '0123456789abcdef01234567');
+      await eventually(() => d.requests.where((r) => r['op'] == 'subscribe').length > subscribes, timeout: const Duration(milliseconds: 900));
+      expect(watch0.elapsed, lessThan(const Duration(seconds: 1)));
+    });
+
+    test('an approval answered or expired while away goes away', () async {
+      final out = watch();
+      await eventually(() => out.isNotEmpty && bus != null);
+      expect(out.last.approvals, hasLength(1));
+      await offline();
+      board = {...boardJson(digest: 'b2'), 'approvals': <Object?>[]};
+      d.dialError = null;
+      await repo.refreshAll();
+      await eventually(() => out.last.approvals.isEmpty, timeout: const Duration(milliseconds: 300));
+    });
+
+    test('a host that comes back online is asked at once', () async {
+      board = {...boardJson(), 'approvals': <Object?>[]};
+      final out = watch();
+      await eventually(() => out.isNotEmpty && bus != null);
+      hosts.set([HostStatus(onlineHost('h', testCaps()).config)]);
+      await eventually(() => !out.last.available);
+      board = {...boardJson(digest: 'b2'), 'approvals': [approvalJson()]};
+      hosts.set([onlineHost('h', testCaps())]);
+      await eventually(() => out.last.approvals.isNotEmpty, timeout: const Duration(milliseconds: 900));
+    });
   });
 }

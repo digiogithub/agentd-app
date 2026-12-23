@@ -97,6 +97,9 @@ class _AgentdAppState extends ConsumerState<AgentdApp>
       case AppLifecycleState.resumed:
         _background.setForeground(true);
         ref.read(appLockProvider.notifier).resumed();
+        // Boards kept from before the pause may be stale, and an event
+        // subscription may sit in a 30 s backoff: ask now.
+        unawaited(ref.read(boardRepositoryProvider).refreshAll());
       case AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached:
         _background.setForeground(false);
         ref.read(appLockProvider.notifier).hidden();

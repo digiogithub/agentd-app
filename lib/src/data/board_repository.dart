@@ -51,6 +51,12 @@ class LiveBoardRepository implements BoardRepository {
   Stream<HostBoard> watch(String hostId) => _board(hostId).stream();
 
   @override
+  Future<void> refreshAll() => Future.wait([
+    for (final b in _boards.values)
+      if (b.watched) b.wake(),
+  ]);
+
+  @override
   Future<void> answer(String hostId, int questionId, String body, {bool notify = true}) async {
     final c = await _clients.forHost(hostId);
     if (c == null) throw StateError('host $hostId has no reachable agentd');
@@ -190,9 +196,13 @@ class _BoardHost {
   String? _digest;
   AgentdClient? _client;
   StreamSubscription<AgentdEvent>? _events;
+  AgentdSubscription? _sub;
   Timer? _timer;
   bool _running = false;
   bool _again = false;
+
+  /// The fetch in progress, with the ones asked for during it.
+  Future<void>? _pending;
   bool _synced = false;
 
   /// The backlog as last read (null: the host has none for this device).
@@ -247,6 +257,7 @@ class _BoardHost {
   void stop() {
     _events?.cancel();
     _events = null;
+    _sub = null;
     _timer?.cancel();
     _timer = null;
     _client = null;
@@ -274,19 +285,41 @@ class _BoardHost {
   }
 
   /// Fetches the board now (one request at a time; a call during a request
-  /// runs another one after it).
-  void refresh() {
+  /// runs another one after it). Completes when no fetch is left.
+  Future<void> refresh() {
     if (_running) {
       _again = true;
-      return;
+      return _pending ?? Future<void>.value();
     }
-    unawaited(_fetch());
+    return _pending = _run();
+  }
+
+  Future<void> _run() async {
+    _running = true;
+    try {
+      do {
+        _again = false;
+        await _fetch();
+      } while (_again && watched);
+    } finally {
+      _running = false;
+      _pending = null;
+    }
+  }
+
+  /// App resume, pull-to-refresh: a subscription that waits out its backoff
+  /// reconnects now, and the board is asked at once instead of after it.
+  Future<void> wake() {
+    if (!_synced && repo._hostsKnown) sync();
+    _sub?.wake();
+    _timer?.cancel();
+    _timer = null;
+    return refresh();
   }
 
   Future<void> _fetch() async {
     final c = _client;
     if (c == null || !watched) return;
-    _running = true;
     try {
       final r = await c.board(sinceDigest: _digest);
       if (!identical(c, _client)) return;
@@ -315,11 +348,12 @@ class _BoardHost {
         _eventsWithNotes = withNotes;
         _approvals ??= await _hasApprovals(c);
         if (!identical(c, _client)) return;
-        _events = c.subscribe(kinds: [
+        final sub = _sub = c.subscribe(kinds: [
           ...LiveBoardRepository.eventKinds,
           if (withNotes) LiveBoardRepository.noteKind,
           if (_approvals!) LiveBoardRepository.approvalKind,
-        ]).events.listen(_on, onError: (Object _) {});
+        ]);
+        _events = sub.events.listen(_on, onError: (Object _) {});
       }
     } on AgentdError {
       // A daemon older than the board, or a caller it refuses.
@@ -332,12 +366,6 @@ class _BoardHost {
       if (!identical(c, _client)) return;
       if (_last == null) _emit(HostBoard(hostId: hostId, available: false));
       _schedule(repo.retry);
-    } finally {
-      _running = false;
-      if (_again) {
-        _again = false;
-        refresh();
-      }
     }
   }
 

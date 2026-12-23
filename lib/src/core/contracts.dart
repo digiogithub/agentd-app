@@ -1112,6 +1112,11 @@ abstract class BoardRepository {
 
   // Typed approvals ([HostBoard.approvals]). Throw [ApprovalException].
 
+  /// Fetches every watched board now and wakes event subscriptions that wait
+  /// to reconnect (app resume, pull-to-refresh). Completes when the boards
+  /// were asked.
+  Future<void> refreshAll();
+
   /// The envelope of pending approval [id], byte for byte as the requester
   /// submitted it. [ApprovalFailure.closed] when it is no longer pending.
   Future<String> approvalEnvelope(String hostId, String id);

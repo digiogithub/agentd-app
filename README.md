@@ -142,6 +142,9 @@ work dashboard (op `board`, agentd 0.8.0 or later):
   cancelled tasks do not count) and the task in progress. Agents that reported no tasks show
   their status and last line.
 - Counters (te esperan, tasks in progress, tasks pending) and a host filter.
+- Pull down to ask every host again. Coming back to the app does the same, and an event
+  subscription that waits to reconnect (after the relay dropped in the background) reconnects
+  at once.
 - **Backlog** (one section per host, agentd 0.9.0 or later): notes and future tasks you write
   down on the host. **Añadir nota** takes a title and an optional detail; tapping a note edits,
   deletes (after a confirmation) or reopens it. **Asignar** hands an open note to a running

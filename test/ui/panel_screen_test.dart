@@ -199,6 +199,22 @@ void main() {
     expect(find.byKey(const ValueKey('menu-option-q-now')), findsNothing);
   });
 
+  testWidgets('pulling the Panel down asks every board again', (tester) async {
+    final fakes = await pumpUi(tester, _panel);
+    await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
+    await settle(tester);
+    expect(fakes.board.calls.where((c) => c.method == 'refreshAll'), hasLength(1));
+  });
+
+  testWidgets('coming back to the app asks every board again', (tester) async {
+    final fakes = await pumpUi(tester, const AgentdApp());
+    fakes.board.calls.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(fakes.board.calls.where((c) => c.method == 'refreshAll'), hasLength(1));
+  });
+
   testWidgets('host filter narrows the Panel', (tester) async {
     await pumpUi(tester, _panel, height: 1500);
     await _tap(tester, find.byKey(const ValueKey('panel-host')));

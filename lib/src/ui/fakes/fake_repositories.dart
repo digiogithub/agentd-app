@@ -543,6 +543,12 @@ class FakeBoardRepository implements BoardRepository {
   Object? approvalError;
 
   @override
+  Future<void> refreshAll() async {
+    calls.add(const FakeCall('refreshAll', ''));
+    _changes.add(null);
+  }
+
+  @override
   Future<String> approvalEnvelope(String hostId, String id) async {
     calls.add(FakeCall('approvalEnvelope', id));
     if (approvalError != null) throw approvalError!;

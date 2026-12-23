@@ -211,20 +211,36 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
           ),
           if (teamWaiting.isNotEmpty) _TeamBanner(entries: teamWaiting, hostName: (id) => names[id] ?? id),
           Expanded(
-            child: children.isEmpty
-                ? (loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Text(
-                              online.isEmpty ? 'Ningún host conectado.' : 'No hay agentes en marcha. Lanza uno desde «Agentes».',
-                              textAlign: TextAlign.center,
-                              style: AppText.body.copyWith(color: AppColors.muted),
-                            ),
-                          ),
-                        ))
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: children),
+            child: RefreshIndicator(
+              key: const ValueKey('panel-refresh'),
+              onRefresh: () => ref.read(boardRepositoryProvider).refreshAll(),
+              child: children.isEmpty
+                  ? LayoutBuilder(
+                      builder: (context, box) => SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: SizedBox(
+                          height: box.maxHeight,
+                          child: loading
+                              ? const Center(child: CircularProgressIndicator())
+                              : Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(32),
+                                    child: Text(
+                                      online.isEmpty ? 'Ningún host conectado.' : 'No hay agentes en marcha. Lanza uno desde «Agentes».',
+                                      textAlign: TextAlign.center,
+                                      style: AppText.body.copyWith(color: AppColors.muted),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    )
+                  : ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      children: children,
+                    ),
+            ),
           ),
         ],
       ),

@@ -54,6 +54,9 @@ class AgentdSubscription {
   bool _closed = false;
   bool _started = false;
 
+  /// Set by [wake]: the next attempt starts again from [minBackoff].
+  bool _woken = false;
+
   int _lastSeq;
   String? _epoch;
 
@@ -109,7 +112,22 @@ class AgentdSubscription {
       });
       await sleep.future;
       t.cancel();
+      if (_woken) {
+        _woken = false;
+        attempt = 0;
+      }
     }
+  }
+
+  /// Reconnects now when the subscription is waiting to (the app came back
+  /// to the foreground, the network returned), and restarts the backoff.
+  /// No effect while connected.
+  void wake() {
+    if (_closed) return;
+    final s = _sleep;
+    if (s == null || s.isCompleted) return;
+    _woken = true;
+    s.complete();
   }
 
   /// Runs one connection until it ends. Returns whether it got its OK line.
