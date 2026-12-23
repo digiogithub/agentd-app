@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/contracts.dart';
+import '../demo_mode.dart';
 import '../format.dart';
 import '../panel_model.dart';
 import '../providers.dart';
@@ -100,7 +101,10 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hosts = ref.watch(hostsProvider).value ?? const <HostStatus>[];
+    final hostsAsync = ref.watch(hostsProvider);
+    final hosts = hostsAsync.value ?? const <HostStatus>[];
+    // No host configured at all (not still loading): the first run.
+    final noHosts = hostsAsync.hasValue && hosts.isEmpty;
     final online = [for (final h in hosts) if (h.state == HostState.online) h];
     final names = ref.watch(hostNamesProvider);
     final sessions = ref.watch(sessionsProvider).value ?? const <AgentSession>[];
@@ -214,7 +218,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
             child: RefreshIndicator(
               key: const ValueKey('panel-refresh'),
               onRefresh: () => ref.read(boardRepositoryProvider).refreshAll(),
-              child: children.isEmpty
+              child: children.isEmpty || noHosts
                   ? LayoutBuilder(
                       builder: (context, box) => SingleChildScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -222,6 +226,8 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
                           height: box.maxHeight,
                           child: loading
                               ? const Center(child: CircularProgressIndicator())
+                              : noHosts
+                              ? const Center(child: NoHostsHint(text: 'Aún no hay hosts. Añade uno en «Hosts» o prueba la app con datos de ejemplo.'))
                               : Center(
                                   child: Padding(
                                     padding: const EdgeInsets.all(32),

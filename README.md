@@ -69,6 +69,15 @@ iOS (App Store): on the Mac, `flutter build ipa --release --export-options-plist
 from the tagged commit writes `build/ios/ipa/agentd_app.ipa` (bundle id `es.digio.agentd`, DIGIO team
 `LRE923483J`, automatic signing), uploaded to App Store Connect by José (Transporter or `altool`).
 
+## Demo mode
+
+Without hosts, the Panel and Hosts screens offer **Probar la demostración**: the app restarts on
+in-memory sample data (hosts, agents, questions, mailbox, teams) and never opens a connection. A
+banner on top says so and **Salir** goes back to the real hosts; Ajustes > Demostración toggles it
+too. The choice survives a restart. It is how store reviewers and people without an agentd host
+see the app. Developers can still build straight on the sample data with
+`--dart-define=AGENTD_APP_FAKE=true`.
+
 ## Review the agents with news
 
 When agents have new screen text you have not seen (the dot of the list) or wait for an answer,

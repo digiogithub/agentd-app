@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/contracts.dart';
 import 'app_lock.dart';
 import 'background_controller.dart';
+import 'demo_mode.dart';
 import 'push_controller.dart';
 import 'providers.dart';
 import 'screens/approval_screen.dart';
@@ -300,20 +301,29 @@ class AppShellState extends ConsumerState<AppShell> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: IndexedStack(
-      index: _index,
-      children: const [
-        PanelScreen(),
-        AgentsScreen(),
-        HostsScreen(),
-        MailboxScreen(),
-        SettingsScreen(),
-      ],
-    ),
-    bottomNavigationBar: AppBottomNav(
-      index: _index,
-      onTap: (i) => setState(() => _index = i),
-    ),
-  );
+  Widget build(BuildContext context) {
+    const tabs = [PanelScreen(), AgentsScreen(), HostsScreen(), MailboxScreen(), SettingsScreen()];
+    final demo = ref.watch(demoControlProvider)?.active ?? false;
+    return Scaffold(
+      // Demo mode: its banner on top, the screens below it.
+      body: demo
+          ? Column(
+              children: [
+                const SafeArea(bottom: false, child: DemoBanner()),
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: IndexedStack(index: _index, children: tabs),
+                  ),
+                ),
+              ],
+            )
+          : IndexedStack(index: _index, children: tabs),
+      bottomNavigationBar: AppBottomNav(
+        index: _index,
+        onTap: (i) => setState(() => _index = i),
+      ),
+    );
+  }
 }

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/contracts.dart';
 import '../../platform/background.dart' show VoiceStart;
 import '../app_lock.dart';
+import '../demo_mode.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/chat_font_controls.dart';
@@ -432,6 +433,23 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ]),
+                if (ref.watch(demoControlProvider) case final demo?) ...[
+                  const SizedBox(height: 18),
+                  const SectionLabel('Demostración'),
+                  const SizedBox(height: 8),
+                  group([
+                    KeyedSubtree(
+                      key: const ValueKey('demo-row'),
+                      child: link(
+                        'Modo demostración',
+                        demo.active ? 'salir' : 'probar',
+                        () => demo.setActive(!demo.active),
+                        detail: demo.active ? 'Datos de ejemplo' : 'La app con datos de ejemplo, sin hosts',
+                        divider: false,
+                      ),
+                    ),
+                  ]),
+                ],
                 // Debug builds only: tree-shaken out of release (SEN-US-0088).
                 if (kDebugMode) ...[
                   const SizedBox(height: 18),

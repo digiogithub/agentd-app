@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/contracts.dart';
+import '../demo_mode.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../push_controller.dart';
@@ -44,14 +45,12 @@ class HostsScreen extends ConsumerWidget {
           Expanded(
             child: hosts.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        hostsAsync.isLoading ? 'Cargando…' : 'Añade un host por SSH para ver sus agentes.',
-                        textAlign: TextAlign.center,
-                        style: AppText.body.copyWith(color: AppColors.muted),
-                      ),
-                    ),
+                    child: hostsAsync.isLoading
+                        ? Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text('Cargando…', textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.muted)),
+                          )
+                        : const NoHostsHint(text: 'Añade un host por SSH para ver sus agentes.'),
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),

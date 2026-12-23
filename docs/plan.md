@@ -939,3 +939,20 @@ Client only: no contract, wire or daemon change.
   `TapAndHorizontalDragGestureRecognizer` declares victory on any horizontal drag on Android and
   would eat the page swipe. Copying text needs the full session.
 - Tests: `test/ui/review_screen_test.dart`.
+
+## Demo mode (1.35.0, 2026-12-23)
+
+For the Play production review (reviewers have no agentd host) and for people trying the app.
+Client only.
+
+- `ui/demo_mode.dart`: `DemoControl` (`active`, `setActive`) in `demoControlProvider` (null in tests,
+  the `AGENTD_APP_FAKE` build and the car engine: then nothing is offered), `DemoBanner`,
+  `DemoStartButton`, `NoHostsHint`.
+- `main.dart`: `DemoRoot` keeps the flag (SharedPreferences `agentd.demo.v1`) and rebuilds the app
+  under a new `ProviderScope` keyed by the mode: `buildDemoApp` (no overrides = the fakes) or
+  `buildApp` on the real `AppData`, created on first use so a demo start opens no connection. The
+  real scope gets the app lock status read at start, so coming back from the demo is locked again
+  when a lock is set.
+- Entry points: Panel empty state when the hosts list loaded empty (`noHosts`), Hosts empty state,
+  Ajustes > Demostración. `AppShell` shows `DemoBanner` above the tabs while active.
+- Tests: `test/ui/demo_mode_test.dart` (`Fakes` takes `boards` for an empty Panel).

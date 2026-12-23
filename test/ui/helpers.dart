@@ -13,11 +13,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Fakes {
-  Fakes({Duration provisionDelay = const Duration(milliseconds: 10), List<HostStatus>? hosts})
+  Fakes({Duration provisionDelay = const Duration(milliseconds: 10), List<HostStatus>? hosts, Map<String, HostBoard>? boards})
     : hosts = FakeHostsRepository(hosts: hosts),
       sessions = FakeSessionsRepository(),
       mail = FakeMailRepository(),
-      board = FakeBoardRepository(),
+      board = FakeBoardRepository(boards: boards),
       provision = FakeProvisionService(stepDelay: provisionDelay);
 
   final FakeHostsRepository hosts;
