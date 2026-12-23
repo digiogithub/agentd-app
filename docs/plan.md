@@ -956,3 +956,15 @@ Client only.
 - Entry points: Panel empty state when the hosts list loaded empty (`noHosts`), Hosts empty state,
   Ajustes > Demostración. `AppShell` shows `DemoBanner` above the tabs while active.
 - Tests: `test/ui/demo_mode_test.dart` (`Fakes` takes `boards` for an empty Panel).
+
+## New icon and privacy link (1.35.1, 2026-12-23)
+
+- Launcher icon from the agentd repository's `packaging/icon/` SVGs (the refined logo, light
+  variant: blue mailbox with `>_` and an orange flag on white). Rendered with inkscape:
+  `ic_launcher` (legacy, `agentd-icon.svg`), `ic_launcher_foreground` (108 dp canvas,
+  `agentd-foreground.svg`), new `ic_launcher_monochrome` for the Android 13 themed icon
+  (`agentd-monochrome.svg`), adaptive background `#FFFFFF`; the iOS AppIcon set is the full icon
+  flattened on white without alpha. The status bar icon `ic_stat_agentd` (white `>_`) stays.
+- Ajustes > Información > Política de privacidad opens `privacyPolicyUrl` through
+  `urlLauncherProvider` (Play asks for the policy inside the app too). Test:
+  `test/ui/privacy_link_test.dart`.

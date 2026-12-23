@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/contracts.dart';
 import '../../platform/background.dart' show VoiceStart;
 import '../app_lock.dart';
+import '../chat/links.dart' show urlLauncherProvider;
 import '../demo_mode.dart';
 import '../providers.dart';
 import '../theme.dart';
@@ -21,6 +22,9 @@ import 'debug_approval_screen.dart';
 import 'devices_screen.dart';
 import 'team_link_screen.dart';
 import 'team_screen.dart';
+
+/// The privacy policy on the agentd website, also linked from the Play listing.
+final privacyPolicyUrl = Uri.parse('https://digiogithub.github.io/agentd/es/privacy/');
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -467,6 +471,15 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ]),
                 ],
+                const SizedBox(height: 18),
+                const SectionLabel('Información'),
+                const SizedBox(height: 8),
+                group([
+                  KeyedSubtree(
+                    key: const ValueKey('privacy-row'),
+                    child: link('Política de privacidad', 'abrir', () => ref.read(urlLauncherProvider)(privacyPolicyUrl), divider: false),
+                  ),
+                ]),
                 const SizedBox(height: 18),
                 Center(
                   child: Text(

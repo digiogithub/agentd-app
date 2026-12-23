@@ -78,6 +78,12 @@ too. The choice survives a restart. It is how store reviewers and people without
 see the app. Developers can still build straight on the sample data with
 `--dart-define=AGENTD_APP_FAKE=true`.
 
+## Privacy
+
+The app talks only to your hosts (SSH or your agentd relay); Firebase Cloud Messaging carries the
+push notifications. The policy is at https://digiogithub.github.io/agentd/privacy/ (Spanish:
+`/agentd/es/privacy/`), linked from Ajustes > Información and from the Play listing.
+
 ## Review the agents with news
 
 When agents have new screen text you have not seen (the dot of the list) or wait for an answer,
