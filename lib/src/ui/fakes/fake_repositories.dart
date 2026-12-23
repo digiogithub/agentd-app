@@ -237,6 +237,12 @@ class FakeSessionsRepository implements SessionsRepository {
   Stream<SessionView> view(AgentSession session) {
     final key = session.key;
     if (!_sessions.containsKey(key)) _sessions[key] = session;
+    // Opening the view acknowledges the attention flag, as agentd's
+    // view_ack does.
+    scheduleMicrotask(() {
+      final s = _sessions[key];
+      if (s != null && s.attention) put(withAttention(s, false));
+    });
     return _replay<SessionView?>(
       () => _view(key),
       _changes.stream,
@@ -897,3 +903,22 @@ class FakePushRepository implements PushRepository {
     if (registered[hostId] == token) registered.remove(hostId);
   }
 }
+
+/// [s] with its attention flag set to [attention].
+AgentSession withAttention(AgentSession s, bool attention) => AgentSession(
+  hostId: s.hostId,
+  source: s.source,
+  name: s.name,
+  harness: s.harness,
+  project: s.project,
+  status: s.status,
+  attention: attention,
+  preview: s.preview,
+  cwd: s.cwd,
+  turn: s.turn,
+  updatedAt: s.updatedAt,
+  pending: s.pending,
+  detail: s.detail,
+  team: s.team,
+  acp: s.acp,
+);

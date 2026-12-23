@@ -167,3 +167,28 @@ List<ProjectGroup> groupByProject(Iterable<AgentSession> sessions) {
     });
   return list;
 }
+
+// ---------------------------------------------------------------------------
+// Review (swipe through the agents with news)
+// ---------------------------------------------------------------------------
+
+/// An agentd session with something to look at: new screen text not seen
+/// yet (the daemon's attention flag, the dot of the list) or a question or
+/// permission waiting for an answer. Finished sessions are left out.
+bool hasNews(AgentSession s) => s.source == SessionSource.agentd && s.status != AgentStatus.exited && (s.attention || groupOf(s) == SessionGroup.needsAnswer);
+
+/// The sessions [hasNews] picks, in review order: those waiting for an
+/// answer first (they block an agent), then the most recently updated.
+List<AgentSession> reviewQueue(Iterable<AgentSession> sessions) {
+  final list = sessions.where(hasNews).toList();
+  int rank(AgentSession s) => groupOf(s) == SessionGroup.needsAnswer ? 0 : 1;
+  list.sort((a, b) {
+    final r = rank(a) - rank(b);
+    if (r != 0) return r;
+    final ta = a.updatedAt, tb = b.updatedAt;
+    if (ta != null && tb != null && ta != tb) return tb.compareTo(ta);
+    if (ta != tb) return ta == null ? 1 : -1;
+    return compareSessions(a, b);
+  });
+  return list;
+}

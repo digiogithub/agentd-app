@@ -34,8 +34,13 @@ class ChatTab extends ConsumerStatefulWidget {
     required this.composerFocus,
     required this.onOpenMailbox,
     this.hideTools = false,
+    this.selectable = true,
   });
   final AgentSession session;
+
+  /// Long-press selects chat text. Off inside a horizontal pager: the
+  /// selection's drag recognizer would win every horizontal swipe.
+  final bool selectable;
 
   /// Shows only prompts and agent prose: tool calls, reasoning and status
   /// notes are hidden ([chatItemHidden]).
@@ -439,11 +444,14 @@ class _ChatTabState extends ConsumerState<ChatTab> {
                   children: [
                     // Long-press selects chat text; the handles extend the
                     // selection across paragraphs and entries, Copy copies it.
-                    SelectionArea(
-                      child: CodeBlockModes(
-                        asText: _codeAsText,
-                        child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), children: children),
-                      ),
+                    Builder(
+                      builder: (context) {
+                        final list = CodeBlockModes(
+                          asText: _codeAsText,
+                          child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), children: children),
+                        );
+                        return widget.selectable ? SelectionArea(child: list) : list;
+                      },
                     ),
                     if (!_follow)
                       Positioned(

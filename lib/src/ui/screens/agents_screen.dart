@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/session_card.dart';
 import 'chat_tab.dart' show sendErrorMessage;
 import 'new_session_screen.dart';
+import 'review_screen.dart';
 import 'session_screen.dart';
 
 enum AgentsFilter { all, waiting, working, done }
@@ -171,6 +172,9 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     ),
   );
 
+  void _review(List<AgentSession> queue) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewScreen(queue: queue)));
+
   void _open(AgentSession s) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
 
   @override
@@ -180,6 +184,7 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     final names = ref.watch(hostNamesProvider);
     final all = sessions.value ?? const <AgentSession>[];
     final online = hosts.where((h) => h.state == HostState.online).length;
+    final news = reviewQueue(all);
 
     final visible = _query.isEmpty ? all : all.where((s) => sessionTitle(s).toLowerCase().contains(_query.toLowerCase())).toList();
     final groups = {for (final g in SessionGroup.values) g: visible.where((s) => groupOf(s) == g).toList()..sort(compareSessions)};
@@ -309,6 +314,10 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                         ],
                       ),
                     ),
+                    if (!_selecting && news.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _ReviewBanner(queue: news, onTap: () => _review(news)),
+                    ],
                     if (_selecting)
                       SingleChildScrollView(
                         key: const ValueKey('pick-bar'),
@@ -459,6 +468,48 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       ),
     ),
   );
+}
+
+/// "Revisar novedades": opens the cards of the agents with news.
+class _ReviewBanner extends StatelessWidget {
+  const _ReviewBanner({required this.queue, required this.onTap});
+  final List<AgentSession> queue;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = [for (final s in queue.take(2)) sessionTitle(s)];
+    final more = queue.length - names.length;
+    final who = more > 0 ? '${names.join(', ')} y $more más' : names.join(' y ');
+    return AppCard(
+      key: const ValueKey('review-banner'),
+      onTap: onTap,
+      color: AppColors.accentBg,
+      borderColor: AppColors.accent,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      semanticLabel: 'Revisar novedades de ${plural(queue.length, 'agente', 'agentes')}',
+      child: Row(
+        children: [
+          Icon(Icons.view_carousel_outlined, size: 20, color: AppColors.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Revisar novedades · ${queue.length}',
+                  style: AppFonts.inter(size: 14, weight: FontWeight.w600, color: AppColors.text),
+                ),
+                const SizedBox(height: 2),
+                Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, size: 20, color: AppColors.accent),
+        ],
+      ),
+    );
+  }
 }
 
 /// Header of a project group: directory, host, count, attention and `+`.

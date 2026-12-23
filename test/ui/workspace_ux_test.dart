@@ -99,7 +99,7 @@ void main() {
         await pumpUi(
           tester,
           const Scaffold(body: AgentsScreen()),
-          height: 1400,
+          height: 1600,
           extraOverrides: [settingsStoreProvider.overrideWithValue(store)],
         );
         expect(rich('~/src/webapp'), findsWidgets);

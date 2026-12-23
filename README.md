@@ -69,6 +69,16 @@ iOS (App Store): on the Mac, `flutter build ipa --release --export-options-plist
 from the tagged commit writes `build/ios/ipa/agentd_app.ipa` (bundle id `es.digio.agentd`, DIGIO team
 `LRE923483J`, automatic signing), uploaded to App Store Connect by José (Transporter or `altool`).
 
+## Review the agents with news
+
+When agents have new screen text you have not seen (the dot of the list) or wait for an answer,
+the Agentes tab shows **Revisar novedades · N** under the filters. It opens one full-height card
+per agent: its chat scrolls vertically, a horizontal swipe (or the `›` button) moves to the next
+agent. Agents waiting for an answer come first, then the most recently updated. A card you reach
+is marked read on the daemon, as opening the session does. You can answer the question or send a
+prompt on the card; **Abrir sesión** opens the full session (terminal, text selection). Agents
+with news while the review is open are added at the end; after the last card, **Al día**.
+
 ## One prompt to several agents
 
 In the Agentes tab, the checklist button of the header (**Seleccionar varios**) turns the list

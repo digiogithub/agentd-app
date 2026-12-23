@@ -917,3 +917,25 @@ and often failed once more on resume, before the relay link was up. The foregrou
   expired meanwhile goes away; a host that comes back online is asked at once; pull-to-refresh
   and resume call `refreshAll`.
 
+
+## Review the agents with news (1.34.0, 2026-12-23)
+
+Client only: no contract, wire or daemon change.
+
+- Entry: `_ReviewBanner` in the header of `AgentsScreen` (not in selection mode) when
+  `reviewQueue` (`ui/format.dart`) is not empty. `hasNews`: agentd source, not `exited`,
+  `attention` or `groupOf == needsAnswer`. Order: waiting first, then newest `updatedAt`.
+- `ReviewScreen` (`ui/screens/review_screen.dart`): `PageView` of `_ReviewPage`, each one a
+  `ChatTab` on its own `SessionsRepository.view` subscription. The real repository acks the
+  attention flag (`view_ack`) when a view gets its first listener, so a reached card is read;
+  the fake clears `attention` on `view` the same way. Pages are not kept alive: leaving a card
+  drops its subscription.
+- The queue is a list of keys that only grows: a session that gets news while the review is
+  open is appended, so pages keep their index. A session read earlier that gets news again is
+  not moved (it shows in the list).
+- Header: close, title, `i de N · host · project · time`, status, **Abrir sesión**
+  (`SessionScreen`), `›` next; story-style progress segments. Last page: `_Done`.
+- `ChatTab.selectable: false` in the review: `SelectionArea`'s
+  `TapAndHorizontalDragGestureRecognizer` declares victory on any horizontal drag on Android and
+  would eat the page swipe. Copying text needs the full session.
+- Tests: `test/ui/review_screen_test.dart`.
