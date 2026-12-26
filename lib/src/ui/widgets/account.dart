@@ -8,30 +8,29 @@ import '../../core/contracts.dart';
 import '../providers.dart';
 import '../theme.dart';
 
-/// Distinct hues for accounts without a configured color: one shade for the
-/// dark schemes and a darker one for the light schemes.
-const _hues = <(Color, Color)>[
-  (Color(0xFF60A5FA), Color(0xFF1D4ED8)), // blue
-  (Color(0xFFFB923C), Color(0xFFC2410C)), // orange
-  (Color(0xFF4ADE80), Color(0xFF15803D)), // green
-  (Color(0xFFF472B6), Color(0xFFBE185D)), // pink
-  (Color(0xFFFACC15), Color(0xFFA16207)), // yellow
-  (Color(0xFFA78BFA), Color(0xFF6D28D9)), // violet
-  (Color(0xFF2DD4BF), Color(0xFF0F766E)), // teal
-  (Color(0xFFF87171), Color(0xFFB91C1C)), // red
+/// Hues for accounts without a configured color. Same list, order and hash as
+/// agentd-desktop, so a profile has one color on both: do not reorder.
+const _hues = <Color>[
+  Color(0xFFE5534B),
+  Color(0xFFD9822B),
+  Color(0xFFB8961A),
+  Color(0xFF3FA672),
+  Color(0xFF1F9AAE),
+  Color(0xFF4C7FD9),
+  Color(0xFF8A63D2),
+  Color(0xFFC454A6),
 ];
 
 /// Color of an account id: [configured] (`#RRGGBB`) when set, else a hue
-/// derived from the id (FNV-1a, stable across runs and devices).
-Color accountColor(String id, {String? configured, Brightness? brightness}) {
+/// derived from the id (32-bit FNV-1a; ids are ASCII, so code units = UTF-8).
+Color accountColor(String id, {String? configured}) {
   final rgb = configured != null && configured.length == 7 ? int.tryParse(configured.substring(1), radix: 16) : null;
   if (rgb != null) return Color(0xFF000000 | rgb);
   var h = 0x811C9DC5;
   for (final c in id.codeUnits) {
     h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
   }
-  final (dark, light) = _hues[h % _hues.length];
-  return (brightness ?? AppColors.palette.brightness) == Brightness.dark ? dark : light;
+  return _hues[h % _hues.length];
 }
 
 /// The color configured for an account id on any host, so that one id has one
@@ -66,13 +65,26 @@ class AccountChip extends ConsumerWidget {
         decoration: BoxDecoration(
           color: Color.lerp(AppColors.surface, color, 0.16),
           borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: color),
+          border: Border.all(color: color.withValues(alpha: 0.55)),
         ),
-        child: Text(
-          account.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppFonts.inter(size: 10.5, weight: FontWeight.w600, color: AppColors.text),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                account.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppFonts.inter(size: 10.5, weight: FontWeight.w600, color: AppColors.text),
+              ),
+            ),
+          ],
         ),
       ),
     );

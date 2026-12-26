@@ -99,7 +99,7 @@ with news while the review is open are added at the end; after the last card, **
 When you run the same harness with several accounts, the app shows which one each agent uses (the
 agentd daemon detects it; with older daemons nothing changes). In the Agentes tab each card has a
 stripe of the account's color and a chip with its name; **Perfil** groups the list by account, and
-with two or more accounts a row of chips filters it (tap again to clear). An open session shows the
+with two or more accounts a row of chips filters it (**Todos los perfiles** clears it). An open session shows the
 chip next to its tabs, a soft tint in the header and a thin border on the terminal. The color
 comes from the daemon's `[accounts.<id>]` config, or is derived from the account id.
 

@@ -30,15 +30,12 @@ void main() {
     expect(AgentdAccount.parse({'id': 'x', 'color': '#aabbcc'})!.color, '#aabbcc');
   });
 
-  test('color: configured, else stable per id and readable per brightness', () {
+  test('color: configured, else the hash of the id over the palette shared with the desktop', () {
     expect(accountColor('x', configured: '#112233'), const Color(0xFF112233));
-    Color of(String id, Brightness b) => accountColor(id, brightness: b);
-    expect(of('trabajo', Brightness.dark), of('trabajo', Brightness.dark));
-    expect(of('trabajo', Brightness.dark), isNot(of('personal', Brightness.dark)));
-    for (final id in ['trabajo', 'default', 'personal', 'a', 'b', 'c']) {
-      expect(of(id, Brightness.dark).computeLuminance(), greaterThan(0.25));
-      expect(of(id, Brightness.light).computeLuminance(), lessThan(0.25));
-    }
+    expect(accountColor('trabajo'), const Color(0xFFE5534B));
+    expect(accountColor('default'), const Color(0xFF8A63D2));
+    expect(accountColor('personal'), const Color(0xFF4C7FD9));
+    expect(accountColor('claude-2'), const Color(0xFF1F9AAE));
   });
 
   test('groups by host + id, unknown last', () {
@@ -60,12 +57,22 @@ void main() {
 
   testWidgets('the profile filter narrows the list and toggles off', (t) async {
     await pumpUi(t, const Scaffold(body: AgentsScreen()), height: 2000);
+    await t.ensureVisible(find.byKey(const ValueKey('account:personal')));
     await t.tap(find.byKey(const ValueKey('account:personal')));
     await t.pump();
     expect(find.text('claude@docs'), findsWidgets);
     expect(find.byType(AccountStripe), findsOneWidget);
     expect(find.text('Todos · 1'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('account:personal')));
     await t.tap(find.byKey(const ValueKey('account:personal')));
+    await t.pump();
+    expect(find.text('Todos · 7'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('account:trabajo')));
+    await t.tap(find.byKey(const ValueKey('account:trabajo')));
+    await t.pump();
+    expect(find.text('Todos · 2'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('account-all')));
+    await t.tap(find.byKey(const ValueKey('account-all')));
     await t.pump();
     expect(find.text('Todos · 7'), findsOneWidget);
   });
@@ -98,7 +105,7 @@ void main() {
     final header = t.widget<Container>(find.byKey(const ValueKey('session-header'))).decoration! as BoxDecoration;
     expect(header.color, isNotNull);
     final frame = t.widget<DecoratedBox>(find.byKey(const ValueKey('terminal-frame'))).decoration as BoxDecoration;
-    expect((frame.border! as Border).top.color, _orange);
+    expect((frame.border! as Border).top.color, _orange.withValues(alpha: 0.75));
   });
 
   testWidgets('session without account: plain header and terminal', (t) async {

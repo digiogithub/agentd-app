@@ -969,7 +969,7 @@ Client only.
   `urlLauncherProvider` (Play asks for the policy inside the app too). Test:
   `test/ui/privacy_link_test.dart`.
 
-## Agent accounts (1.36.0, 2026-12-26)
+## Agent accounts (1.36.1, 2026-12-26)
 
 AGED-US-0089. The daemon reports `SessionInfo.account` `{id, label?, color?, source}` and the event
 `session.account {account}` (null = unknown); older daemons send neither and the UI stays as before.
@@ -977,8 +977,8 @@ AGED-US-0089. The daemon reports `SessionInfo.account` `{id, label?, color?, sou
 - Wire `AgentdAccount.parse` (an invalid id is unknown, a malformed color is dropped),
   `SessionAccountEvent`; contract `AgentSession.account` (`AgentAccount`). Every place that copies a
   session carries it; the event can clear it.
-- `ui/widgets/account.dart`: `accountColor` (configured, else FNV-1a of the id over 8 hues, one
-  shade per brightness), `accountConfiguredColorProvider` (one id = one color across hosts),
+- `ui/widgets/account.dart`: `accountColor` (configured, else 32-bit FNV-1a of the id over the 8
+  hues agentd-desktop uses, same order), `accountConfiguredColorProvider` (one id = one color across hosts),
   `AccountChip`, `AccountStripe`. The chip text uses the theme's text color, so any configured
   color stays readable.
 - Agentes: `AgentsGrouping.profile` (`groupByAccount`: host + id, "Sin perfil" last), offered only

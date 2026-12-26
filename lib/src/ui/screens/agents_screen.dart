@@ -360,8 +360,14 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            for (final (i, a) in accounts.indexed) ...[
-                              if (i > 0) const SizedBox(width: 8),
+                            FilterPill(
+                              key: const ValueKey('account-all'),
+                              label: 'Todos los perfiles',
+                              selected: account == null,
+                              onTap: () => setState(() => _account = null),
+                            ),
+                            for (final a in accounts) ...[
+                              const SizedBox(width: 8),
                               FilterPill(
                                 key: ValueKey('account:${a.id}'),
                                 label: '${a.name} · ${found.where((s) => s.account?.id == a.id).length}',

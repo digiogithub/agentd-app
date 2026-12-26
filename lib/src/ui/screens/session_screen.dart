@@ -144,7 +144,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             Container(
               key: const ValueKey('session-header'),
               decoration: BoxDecoration(
-                color: accent == null ? null : Color.lerp(AppColors.bg, accent, 0.10),
+                color: accent == null ? null : Color.lerp(AppColors.bg, accent, 0.08),
                 border: Border(bottom: BorderSide(color: AppColors.divider)),
               ),
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
@@ -247,7 +247,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                       // later must not restart the terminal.
                       ? DecoratedBox(
                           key: const ValueKey('terminal-frame'),
-                          decoration: BoxDecoration(border: accent == null ? null : Border.all(color: accent, width: 2)),
+                          decoration: BoxDecoration(border: accent == null ? null : Border.all(color: accent.withValues(alpha: 0.75), width: 2)),
                           child: Padding(
                             padding: EdgeInsets.all(accent == null ? 0 : 2),
                             child: TerminalTab(
