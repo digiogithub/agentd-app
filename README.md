@@ -94,6 +94,15 @@ is marked read on the daemon, as opening the session does. You can answer the qu
 prompt on the card; **Abrir sesión** opens the full session (terminal, text selection). Agents
 with news while the review is open are added at the end; after the last card, **Al día**.
 
+## Agent accounts (profiles)
+
+When you run the same harness with several accounts, the app shows which one each agent uses (the
+agentd daemon detects it; with older daemons nothing changes). In the Agentes tab each card has a
+stripe of the account's color and a chip with its name; **Perfil** groups the list by account, and
+with two or more accounts a row of chips filters it (tap again to clear). An open session shows the
+chip next to its tabs, a soft tint in the header and a thin border on the terminal. The color
+comes from the daemon's `[accounts.<id>]` config, or is derived from the account id.
+
 ## One prompt to several agents
 
 In the Agentes tab, the checklist button of the header (**Seleccionar varios**) turns the list

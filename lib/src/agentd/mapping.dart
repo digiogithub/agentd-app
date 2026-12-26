@@ -55,6 +55,8 @@ String _base(String path) {
   return i >= 0 ? p.substring(i + 1) : p;
 }
 
+AgentAccount? toAgentAccount(AgentdAccount? a) => a == null ? null : AgentAccount(id: a.id, label: a.label, color: a.color, source: a.source);
+
 /// SessionInfo (ls, run, subscribe snapshot, session.* events) → AgentSession.
 AgentSession toAgentSession(AgentdSessionInfo s, {required String hostId, PendingInteraction? pending}) {
   final hp = harnessAndProject(s);
@@ -74,6 +76,7 @@ AgentSession toAgentSession(AgentdSessionInfo s, {required String hostId, Pendin
     detail: s.title,
     team: s.team?.toContract(),
     acp: s.isAcp,
+    account: toAgentAccount(s.account),
   );
 }
 
@@ -226,6 +229,7 @@ SessionView toSessionView(AgentdView v, AgentSession base, {String? reportedKind
     detail: v.title ?? base.detail,
     team: base.team,
     acp: base.acp,
+    account: base.account,
   );
   return SessionView(
     session: session,
@@ -651,6 +655,7 @@ AgentSession withStatus(AgentSession s, {AgentStatus? status, bool? attention, i
   detail: s.detail,
   team: s.team,
   acp: s.acp,
+  account: s.account,
 );
 
 // A CommonMark fence line (```go, ~~~).

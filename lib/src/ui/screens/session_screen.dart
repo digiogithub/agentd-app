@@ -10,6 +10,7 @@ import '../format.dart';
 import '../providers.dart';
 import '../terminate.dart';
 import '../theme.dart';
+import '../widgets/account.dart';
 import '../widgets/chat_font_controls.dart';
 import '../widgets/common.dart';
 import 'agent_questions_screen.dart';
@@ -94,6 +95,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     return live ?? widget.session;
   }
 
+  /// The account as listed: it can be detected (or change) while the view
+  /// stays the same.
+  AgentAccount? get _account {
+    final live = ref.watch(sessionsProvider).value?.where((s) => s.key == widget.session.key).firstOrNull;
+    return (live ?? _session).account;
+  }
+
   Future<void> _run(Future<void> Function() f, String error) async {
     try {
       await f();
@@ -110,6 +118,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _session;
+    final account = _account;
+    final accent = account == null ? null : watchAccountColor(ref, account);
     if (_acp && _tab == SessionTab.terminal) _tab = SessionTab.chat;
     final host = ref.watch(hostNamesProvider)[s.hostId] ?? '';
     final repo = ref.read(sessionsRepositoryProvider);
@@ -132,7 +142,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         child: Column(
           children: [
             Container(
+              key: const ValueKey('session-header'),
               decoration: BoxDecoration(
+                color: accent == null ? null : Color.lerp(AppColors.bg, accent, 0.10),
                 border: Border(bottom: BorderSide(color: AppColors.divider)),
               ),
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
@@ -146,13 +158,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Semantics(
-                              header: true,
-                              child: Text(
-                                sessionTitle(s),
-                                style: AppFonts.inter(size: 16, weight: FontWeight.w600),
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Semantics(
+                                    header: true,
+                                    child: Text(
+                                      sessionTitle(s),
+                                      style: AppFonts.inter(size: 16, weight: FontWeight.w600),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                if (_acp && account != null) ...[const SizedBox(width: 6), AccountChip(account, maxWidth: 80)],
+                              ],
                             ),
                             const SizedBox(height: 2),
                             Text(subtitle, style: AppText.caption, overflow: TextOverflow.ellipsis),
@@ -186,14 +205,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   const SizedBox(height: 12),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: SegmentedControl<SessionTab>(
-                      height: 36,
-                      options: const [(SessionTab.chat, 'Chat'), (SessionTab.terminal, 'Terminal')],
-                      value: _tab,
-                      onChanged: (t) => setState(() {
-                        _tab = t;
-                        if (t == SessionTab.terminal) _terminalOpened = true;
-                      }),
+                    // The name's row has no room to spare (status, mode, menu).
+                    child: Row(
+                      children: [
+                        if (account != null) ...[AccountChip(account, maxWidth: 120), const SizedBox(width: 8)],
+                        Expanded(
+                          child: SegmentedControl<SessionTab>(
+                            height: 36,
+                            options: const [(SessionTab.chat, 'Chat'), (SessionTab.terminal, 'Terminal')],
+                            value: _tab,
+                            onChanged: (t) => setState(() {
+                              _tab = t;
+                              if (t == SessionTab.terminal) _terminalOpened = true;
+                            }),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   ],
@@ -216,13 +243,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                         )
                       : _NoChat(source: s.source),
                   _terminalOpened && !_acp
-                      ? TerminalTab(
-                          session: s,
-                          observe: observe,
-                          onSize: (c, r) {
-                            final v = '$c×$r';
-                            if (v != _size) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _size = v) : null);
-                          },
+                      // Same widgets with or without an account: one detected
+                      // later must not restart the terminal.
+                      ? DecoratedBox(
+                          key: const ValueKey('terminal-frame'),
+                          decoration: BoxDecoration(border: accent == null ? null : Border.all(color: accent, width: 2)),
+                          child: Padding(
+                            padding: EdgeInsets.all(accent == null ? 0 : 2),
+                            child: TerminalTab(
+                              session: s,
+                              observe: observe,
+                              onSize: (c, r) {
+                                final v = '$c×$r';
+                                if (v != _size) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _size = v) : null);
+                              },
+                            ),
+                          ),
                         )
                       : const SizedBox.shrink(),
                 ],

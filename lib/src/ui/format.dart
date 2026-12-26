@@ -169,6 +169,54 @@ List<ProjectGroup> groupByProject(Iterable<AgentSession> sessions) {
 }
 
 // ---------------------------------------------------------------------------
+// Accounts (profiles)
+// ---------------------------------------------------------------------------
+
+/// Label of the group of sessions whose account is unknown.
+const noAccountLabel = 'Sin perfil';
+
+/// A profile group of the Agents screen: one host + one account id.
+class AccountGroup {
+  AccountGroup({required this.hostId, required this.account, required this.sessions});
+
+  final String hostId;
+
+  /// Null = [noAccountLabel].
+  final AgentAccount? account;
+  final List<AgentSession> sessions;
+
+  String get label => account?.name ?? noAccountLabel;
+  int get needsAnswer => sessions.where((s) => groupOf(s) == SessionGroup.needsAnswer).length;
+}
+
+/// Sessions grouped by host + account id, in an order live data never
+/// changes: by label (then host), the sessions without account last.
+List<AccountGroup> groupByAccount(Iterable<AgentSession> sessions) {
+  final byKey = <String, AccountGroup>{};
+  for (final s in sessions.toList()..sort(compareSessions)) {
+    byKey.putIfAbsent('${s.hostId}|${s.account?.id ?? ''}', () => AccountGroup(hostId: s.hostId, account: s.account, sessions: [])).sessions.add(s);
+  }
+  return byKey.values.toList()..sort((a, b) {
+    if ((a.account == null) != (b.account == null)) return a.account == null ? 1 : -1;
+    final l = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    return l != 0 ? l : a.hostId.compareTo(b.hostId);
+  });
+}
+
+/// One account per id (the first with a label, else the first), by name.
+List<AgentAccount> accountsOf(Iterable<AgentSession> sessions) {
+  final byId = <String, AgentAccount>{};
+  for (final a in sessions.map((s) => s.account).whereType<AgentAccount>()) {
+    final old = byId[a.id];
+    if (old == null || (old.label == null && a.label != null)) byId[a.id] = a;
+  }
+  return byId.values.toList()..sort((a, b) {
+    final c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return c != 0 ? c : a.id.compareTo(b.id);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Review (swipe through the agents with news)
 // ---------------------------------------------------------------------------
 

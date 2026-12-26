@@ -185,6 +185,29 @@ class AgentdProgramStatus {
   final String? msg;
 }
 
+/// `SessionInfo.account` and the data of `session.account`.
+class AgentdAccount {
+  const AgentdAccount({required this.id, this.label, this.color, this.source = ''});
+
+  static final _id = RegExp(r'^[A-Za-z0-9._-]{1,64}$');
+  static final _color = RegExp(r'^#[0-9A-Fa-f]{6}$');
+
+  /// Null when absent or without a valid id; a malformed color is dropped.
+  static AgentdAccount? parse(Object? v) {
+    if (v is! Map) return null;
+    final j = _map(v);
+    final id = _str(j['id']);
+    if (!_id.hasMatch(id)) return null;
+    final color = _str(j['color']);
+    return AgentdAccount(id: id, label: _strOrNull(j['label']), color: _color.hasMatch(color) ? color : null, source: _str(j['source']));
+  }
+
+  final String id;
+  final String? label;
+  final String? color; // #RRGGBB
+  final String source; // label | env | dir | argv
+}
+
 /// `SessionInfo`: element of `ls`, answer of `run`, data of
 /// `session.created` / `session.started`, snapshot of `subscribe`.
 class AgentdSessionInfo {
@@ -217,6 +240,7 @@ class AgentdSessionInfo {
     this.team,
     this.mode = '',
     this.acp,
+    this.account,
   });
 
   factory AgentdSessionInfo.fromJson(Json j) => AgentdSessionInfo(
@@ -248,7 +272,11 @@ class AgentdSessionInfo {
     team: AgentdTeamJoin.fromSessionInfo(j['team'], _str(j['name'])),
     mode: _str(j['mode']),
     acp: j['acp'] is Map ? AgentdAcpInfo.fromJson(_map(j['acp'])) : null,
+    account: AgentdAccount.parse(j['account']),
   );
+
+  /// The harness account (`SessionInfo.account`), null when unknown.
+  final AgentdAccount? account;
 
   /// Launch mode: [kRunModeAcp] for ACP sessions, empty for terminal ones.
   final String mode;

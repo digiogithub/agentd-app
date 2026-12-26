@@ -24,6 +24,7 @@ abstract final class EventKind {
   static const mailRead = 'mail.read';
   static const mailClaimed = 'mail.claimed';
   static const sessionLabels = 'session.labels';
+  static const sessionAccount = 'session.account';
   static const docChanged = 'doc.changed';
   static const statusReported = 'status.reported';
   static const turnCompleted = 'turn.completed';
@@ -128,6 +129,8 @@ sealed class AgentdEvent {
         );
       case EventKind.sessionLabels:
         return SessionLabelsEvent(seq: seq, epoch: epoch, time: time, session: session, data: data, labels: jsonStrMap(d['labels']));
+      case EventKind.sessionAccount:
+        return SessionAccountEvent(seq: seq, epoch: epoch, time: time, session: session, data: data, account: AgentdAccount.parse(d['account']));
       case EventKind.turnCompleted:
         return TurnCompletedEvent(seq: seq, epoch: epoch, time: time, session: session, data: data, turn: AgentdTurn.fromJson(d));
       case EventKind.taskChanged:
@@ -270,6 +273,13 @@ class SessionLabelsEvent extends AgentdEvent {
   const SessionLabelsEvent({super.seq, super.epoch, super.time, super.session, super.data, required this.labels})
     : super(kind: EventKind.sessionLabels);
   final Map<String, String> labels;
+}
+
+/// The harness account of a session was detected or changed; a null
+/// [account] = unknown.
+class SessionAccountEvent extends AgentdEvent {
+  const SessionAccountEvent({super.seq, super.epoch, super.time, super.session, super.data, this.account}) : super(kind: EventKind.sessionAccount);
+  final AgentdAccount? account;
 }
 
 class TurnCompletedEvent extends AgentdEvent {

@@ -396,8 +396,11 @@ class SegmentedControl<T> extends StatelessWidget {
 
 /// Outlined pill chip used for filters (34px, accent when selected).
 class FilterPill extends StatelessWidget {
-  const FilterPill({super.key, required this.label, required this.selected, required this.onTap, this.height = 34, this.radius = 17, this.mono = false});
+  const FilterPill({super.key, required this.label, required this.selected, required this.onTap, this.height = 34, this.radius = 17, this.mono = false, this.dot});
   final String label;
+
+  /// Color mark before the label (profiles).
+  final Color? dot;
   final bool selected;
   final VoidCallback onTap;
   final double height;
@@ -430,7 +433,23 @@ class FilterPill extends StatelessWidget {
                 borderRadius: BorderRadius.circular(radius),
                 border: Border.all(color: selected ? AppColors.accent : AppColors.border),
               ),
-              child: Center(widthFactor: 1, child: Text(label, style: style)),
+              child: Center(
+                widthFactor: 1,
+                child: dot == null
+                    ? Text(label, style: style)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(label, style: style),
+                        ],
+                      ),
+              ),
             ),
           ),
         ),

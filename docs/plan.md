@@ -968,3 +968,23 @@ Client only.
 - Ajustes > Información > Política de privacidad opens `privacyPolicyUrl` through
   `urlLauncherProvider` (Play asks for the policy inside the app too). Test:
   `test/ui/privacy_link_test.dart`.
+
+## Agent accounts (1.36.0, 2026-12-26)
+
+AGED-US-0089. The daemon reports `SessionInfo.account` `{id, label?, color?, source}` and the event
+`session.account {account}` (null = unknown); older daemons send neither and the UI stays as before.
+
+- Wire `AgentdAccount.parse` (an invalid id is unknown, a malformed color is dropped),
+  `SessionAccountEvent`; contract `AgentSession.account` (`AgentAccount`). Every place that copies a
+  session carries it; the event can clear it.
+- `ui/widgets/account.dart`: `accountColor` (configured, else FNV-1a of the id over 8 hues, one
+  shade per brightness), `accountConfiguredColorProvider` (one id = one color across hosts),
+  `AccountChip`, `AccountStripe`. The chip text uses the theme's text color, so any configured
+  color stays readable.
+- Agentes: `AgentsGrouping.profile` (`groupByAccount`: host + id, "Sin perfil" last), offered only
+  when some session has an account, and the filter row from two accounts on.
+- Session: the chip sits in the tab row, not next to the name: on the terminal tab the name shares
+  its row with the status, mode and menu. ACP sessions have no tabs, so theirs is next to the name.
+  The terminal frame keeps the same widgets with or without account, so a late detection does not
+  restart the terminal.
+- Tests: `test/ui/account_test.dart`, `test/data/sessions_repository_test.dart`.

@@ -9,6 +9,7 @@ import '../format.dart';
 import '../providers.dart';
 import '../terminate.dart';
 import '../theme.dart';
+import '../widgets/account.dart';
 import '../widgets/common.dart';
 import '../widgets/session_card.dart';
 import 'chat_tab.dart' show sendErrorMessage;
@@ -27,6 +28,9 @@ class AgentsScreen extends ConsumerStatefulWidget {
 
 class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   AgentsFilter _filter = AgentsFilter.all;
+
+  /// Account id the list is narrowed to; null = every profile.
+  String? _account;
   bool _searching = false;
   String _query = '';
   final Set<String> _busy = {};
@@ -186,7 +190,11 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     final online = hosts.where((h) => h.state == HostState.online).length;
     final news = reviewQueue(all);
 
-    final visible = _query.isEmpty ? all : all.where((s) => sessionTitle(s).toLowerCase().contains(_query.toLowerCase())).toList();
+    // Profile filter: only while there are two accounts to tell apart.
+    final accounts = accountsOf(all);
+    final account = accounts.length > 1 && accounts.any((a) => a.id == _account) ? _account : null;
+    final found = _query.isEmpty ? all : all.where((s) => sessionTitle(s).toLowerCase().contains(_query.toLowerCase())).toList();
+    final visible = account == null ? found : found.where((s) => s.account?.id == account).toList();
     final groups = {for (final g in SessionGroup.values) g: visible.where((s) => groupOf(s) == g).toList()..sort(compareSessions)};
     int count(SessionGroup g) => groups[g]!.length;
 
@@ -230,18 +238,46 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       children.add(const SizedBox(height: 10));
     }
 
-    final grouping = ref.watch(settingsProvider.select((s) => s.agentsGrouping));
+    // Without accounts (older daemons) "Perfil" is not offered.
+    final chosen = ref.watch(settingsProvider.select((s) => s.agentsGrouping));
+    final grouping = chosen == AgentsGrouping.profile && accounts.isEmpty ? AgentsGrouping.project : chosen;
     if (grouping == AgentsGrouping.status) {
       section(SessionGroup.needsAnswer, 'Necesitan respuesta', AppColors.waiting);
       section(SessionGroup.working, 'Trabajando', AppColors.working);
       section(SessionGroup.done, 'Listos', AppColors.muted);
+    } else if (grouping == AgentsGrouping.profile) {
+      for (final g in groupByAccount(visible.where((s) => show(groupOf(s))))) {
+        children.add(
+          _GroupHeader(
+            leading: Icon(
+              g.account == null ? Icons.person_off_outlined : Icons.person,
+              size: 18,
+              color: g.account == null ? AppColors.muted : watchAccountColor(ref, g.account!),
+            ),
+            label: g.label,
+            hostName: hosts.length > 1 ? (names[g.hostId] ?? '') : '',
+            count: g.sessions.length,
+            needsAnswer: g.needsAnswer,
+          ),
+        );
+        for (final s in g.sessions) {
+          children.add(const SizedBox(height: 10));
+          children.add(_card(s, names[s.hostId] ?? ''));
+        }
+        children.add(const SizedBox(height: 10));
+      }
     } else {
       final shown = visible.where((s) => show(groupOf(s)));
       for (final g in groupByProject(shown)) {
         final canStart = ref.watch(hostConfigProvider(g.hostId))?.canLaunch ?? true;
         children.add(
-          _ProjectHeader(
-            group: g,
+          _GroupHeader(
+            leading: Icon(g.hasProject ? Icons.folder_outlined : Icons.folder_off_outlined, size: 18, color: AppColors.muted),
+            label: g.label,
+            mono: g.hasProject,
+            count: g.sessions.length,
+            needsAnswer: g.needsAnswer,
+            addLabel: g.hasProject ? 'Nueva sesión en ${g.label}' : 'Nueva sesión',
             hostName: hosts.length > 1 ? (names[g.hostId] ?? '') : '',
             onAdd: canStart ? () => _newSession(hostId: g.hostId, project: g.hasProject ? g.path : null) : null,
           ),
@@ -298,7 +334,11 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                     ],
                     SegmentedControl<AgentsGrouping>(
                       height: 34,
-                      options: const [(AgentsGrouping.project, 'Proyecto'), (AgentsGrouping.status, 'Estado')],
+                      options: [
+                        (AgentsGrouping.project, 'Proyecto'),
+                        (AgentsGrouping.status, 'Estado'),
+                        if (accounts.isNotEmpty) (AgentsGrouping.profile, 'Perfil'),
+                      ],
                       value: grouping,
                       onChanged: (g) => ref.read(settingsProvider.notifier).update((st) => st.copyWith(agentsGrouping: g)),
                     ),
@@ -314,6 +354,25 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                         ],
                       ),
                     ),
+                    if (accounts.length > 1)
+                      SingleChildScrollView(
+                        key: const ValueKey('account-filter'),
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final (i, a) in accounts.indexed) ...[
+                              if (i > 0) const SizedBox(width: 8),
+                              FilterPill(
+                                key: ValueKey('account:${a.id}'),
+                                label: '${a.name} · ${found.where((s) => s.account?.id == a.id).length}',
+                                dot: watchAccountColor(ref, a),
+                                selected: account == a.id,
+                                onTap: () => setState(() => _account = account == a.id ? null : a.id),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     if (!_selecting && news.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       _ReviewBanner(queue: news, onTap: () => _review(news)),
@@ -372,6 +431,12 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   }
 
   Widget _card(AgentSession s, String hostName) {
+    final card = _plainCard(s, hostName);
+    final a = s.account;
+    return a == null ? card : AccountStripe(key: ValueKey('account-stripe-${s.key}'), account: a, child: card);
+  }
+
+  Widget _plainCard(AgentSession s, String hostName) {
     if (_selecting) {
       return PickRow(
         key: ValueKey('pick-${s.key}'),
@@ -512,23 +577,38 @@ class _ReviewBanner extends StatelessWidget {
   }
 }
 
-/// Header of a project group: directory, host, count, attention and `+`.
-class _ProjectHeader extends StatelessWidget {
-  const _ProjectHeader({required this.group, required this.hostName, this.onAdd});
-  final ProjectGroup group;
+/// Header of a project or profile group: name, host, count, attention and `+`.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
+    required this.leading,
+    required this.label,
+    required this.hostName,
+    required this.count,
+    required this.needsAnswer,
+    this.mono = false,
+    this.addLabel = 'Nueva sesión',
+    this.onAdd,
+  });
+  final Widget leading;
+  final String label;
   final String hostName;
+  final int count;
+  final int needsAnswer;
+  final bool mono;
+  final String addLabel;
 
-  /// Null when the host does not let this device start sessions.
+  /// Null when there is nothing to start here (a profile, or a host that
+  /// does not let this device start sessions).
   final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final attn = group.needsAnswer;
+    final attn = needsAnswer;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 0, 0),
       child: Row(
         children: [
-          Icon(group.hasProject ? Icons.folder_outlined : Icons.folder_off_outlined, size: 18, color: AppColors.muted),
+          leading,
           const SizedBox(width: 8),
           Expanded(
             child: Semantics(
@@ -537,8 +617,8 @@ class _ProjectHeader extends StatelessWidget {
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: group.label,
-                      style: group.hasProject ? AppFonts.mono(size: 13, weight: FontWeight.w600) : AppFonts.inter(size: 13, weight: FontWeight.w600),
+                      text: label,
+                      style: mono ? AppFonts.mono(size: 13, weight: FontWeight.w600) : AppFonts.inter(size: 13, weight: FontWeight.w600),
                     ),
                     if (hostName.isNotEmpty)
                       TextSpan(
@@ -546,7 +626,7 @@ class _ProjectHeader extends StatelessWidget {
                         style: AppFonts.inter(size: 12, color: AppColors.muted),
                       ),
                     TextSpan(
-                      text: '  · ${group.sessions.length}',
+                      text: '  · $count',
                       style: AppFonts.inter(size: 12, color: AppColors.muted),
                     ),
                   ],
@@ -573,7 +653,7 @@ class _ProjectHeader extends StatelessWidget {
           if (onAdd != null)
             RoundIconButton(
               icon: Icons.add,
-              label: group.hasProject ? 'Nueva sesión en ${group.label}' : 'Nueva sesión',
+              label: addLabel,
               bg: AppColors.surface,
               border: AppColors.border,
               iconSize: 18,

@@ -402,7 +402,7 @@ String lightSchemeLabel(LightScheme s) => switch (s) {
 };
 
 /// How the Agents screen groups sessions.
-enum AgentsGrouping { project, status }
+enum AgentsGrouping { project, status, profile }
 
 class MutedSession {
   const MutedSession(this.session, this.until);

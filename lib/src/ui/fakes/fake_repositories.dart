@@ -267,6 +267,7 @@ class FakeSessionsRepository implements SessionsRepository {
       detail: cur.detail,
       team: cur.team,
       acp: cur.acp,
+      account: cur.account,
     );
     _revisions[s.key] = (_revisions[s.key] ?? cur.pending?.revision ?? 1) + 1;
   }
@@ -921,4 +922,5 @@ AgentSession withAttention(AgentSession s, bool attention) => AgentSession(
   detail: s.detail,
   team: s.team,
   acp: s.acp,
+  account: s.account,
 );

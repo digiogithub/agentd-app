@@ -41,6 +41,7 @@ AgentSession _copy(
   bool clearPending = false,
   String? harness,
   String? project,
+  AgentAccount? Function()? account,
 }) => AgentSession(
   hostId: s.hostId,
   source: s.source,
@@ -57,6 +58,7 @@ AgentSession _copy(
   detail: s.detail,
   team: s.team,
   acp: s.acp,
+  account: account == null ? s.account : account(),
 );
 
 class LiveSessionsRepository implements SessionsRepository {
@@ -918,6 +920,8 @@ class _AgentdHost {
         final hp = harnessAndProject(AgentdSessionInfo(name: i.name, cwd: i.cwd, cmd: i.cmd, profile: i.profile, labels: e.labels));
         _update(name, (s) => _copy(s, harness: hp.harness, project: hp.project));
       }
+    } else if (e is SessionAccountEvent) {
+      _update(name, (s) => _copy(s, account: () => toAgentAccount(e.account)));
     } else if (e is TurnCompletedEvent) {
       final m = e.turn.message;
       if (m != null && m.isNotEmpty) _update(name, (s) => _copy(s, preview: m, turn: e.turn.turn));

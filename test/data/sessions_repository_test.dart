@@ -144,6 +144,26 @@ void main() {
     expect(d.lastArgs('view')['lines_limit'], 40);
   });
 
+  test('session.account sets, keeps and clears the account', () async {
+    var l = await until((l) => byName(l, 'codex@api') != null);
+    expect(byName(l, 'codex@api')!.account, isNull); // an older daemon sends none
+    bus!.line(ev('session.account', session: 'codex@api', data: {'account': {'id': 'work', 'label': 'Trabajo', 'color': '#112233', 'source': 'env'}}));
+    l = await until((l) => byName(l, 'codex@api')?.account != null);
+    const work = AgentAccount(id: 'work', label: 'Trabajo', color: '#112233', source: 'env');
+    expect(byName(l, 'codex@api')!.account, work);
+
+    bus!.line(ev('status.changed', session: 'codex@api', data: {'from': 'working', 'status': 'idle', 'revision': 3, 'turn': 4}));
+    l = await until((l) => byName(l, 'codex@api')?.status == AgentStatus.idle);
+    expect(byName(l, 'codex@api')!.account, work);
+
+    bus!.line(ev('session.account', session: 'codex@api', data: {'account': null}));
+    await until((l) => byName(l, 'codex@api')?.account == null);
+
+    bus!.line(ev('session.created', session: 'pando@pips', data: {...sessionInfoJson(name: 'pando@pips'), 'account': {'id': 'home', 'source': 'dir'}}));
+    l = await until((l) => byName(l, 'pando@pips') != null);
+    expect(byName(l, 'pando@pips')!.account, const AgentAccount(id: 'home', source: 'dir'));
+  });
+
   test('bus events update the list', () async {
     await until((l) => byName(l, 'codex@api') != null);
     bus!.line(ev('status.changed', session: 'codex@api', data: {'from': 'working', 'status': 'idle', 'attention': true, 'revision': 3, 'turn': 4}));

@@ -368,6 +368,30 @@ class PendingInteraction {
   final String? detail;
 }
 
+/// The account (profile) a session's harness runs with, as the daemon detects
+/// it: one harness used with several accounts.
+class AgentAccount {
+  const AgentAccount({required this.id, this.label, this.color, this.source = ''});
+
+  final String id;
+  final String? label;
+
+  /// `#RRGGBB` set in the daemon's config, null when it has none.
+  final String? color;
+
+  /// How the daemon found it: label | env | dir | argv.
+  final String source;
+
+  /// What the user reads: the label, else the id.
+  String get name => label ?? id;
+
+  @override
+  bool operator ==(Object other) => other is AgentAccount && other.id == id && other.label == label && other.color == color && other.source == source;
+
+  @override
+  int get hashCode => Object.hash(id, label, color, source);
+}
+
 class AgentSession {
   const AgentSession({
     required this.hostId,
@@ -385,6 +409,7 @@ class AgentSession {
     this.detail,
     this.team,
     this.acp = false,
+    this.account,
   });
 
   final String hostId;
@@ -407,6 +432,9 @@ class AgentSession {
   /// An agentd ACP session (Agent Client Protocol over the agent's stdio):
   /// no terminal, chat only.
   final bool acp;
+
+  /// The harness account, null when unknown (older daemons never send it).
+  final AgentAccount? account;
 
   String get key => '$hostId/${source.name}/$name';
 }

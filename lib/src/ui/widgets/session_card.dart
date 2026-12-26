@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/contracts.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'account.dart';
 import 'common.dart';
 
 String _subtitle(AgentSession s, String hostName) => [
@@ -156,7 +157,12 @@ class _CardHead extends StatelessWidget {
           children: [
             Text(sessionTitle(session), style: AppText.cardTitle, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
-            Text(subtitle, style: AppText.caption, overflow: TextOverflow.ellipsis),
+            Row(
+              children: [
+                if (session.account case final a?) ...[AccountChip(a, maxWidth: 96), const SizedBox(width: 6)],
+                Flexible(child: Text(subtitle, style: AppText.caption, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
           ],
         ),
       ),
@@ -229,6 +235,7 @@ class SessionRow extends StatelessWidget {
                   children: [
                     Flexible(child: Text(sessionTitle(s), style: AppText.cardTitle, overflow: TextOverflow.ellipsis)),
                     if (s.acp) ...[const SizedBox(width: 6), const AcpTag()],
+                    if (s.account case final a?) ...[const SizedBox(width: 6), AccountChip(a)],
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -286,7 +293,7 @@ class PickRow extends StatelessWidget {
         container: true,
         checked: on,
         enabled: enabled,
-        label: 'Seleccionar ${sessionTitle(s)}',
+        label: 'Seleccionar ${sessionTitle(s)}${s.account == null ? '' : ', perfil ${s.account!.name}'}',
         excludeSemantics: true,
         child: Material(
           color: on ? AppColors.accentBg : AppColors.surface,
@@ -318,7 +325,12 @@ class PickRow extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(sessionTitle(s), style: AppText.cardTitle, overflow: TextOverflow.ellipsis),
+                          Row(
+                            children: [
+                              Flexible(child: Text(sessionTitle(s), style: AppText.cardTitle, overflow: TextOverflow.ellipsis)),
+                              if (s.account case final a?) ...[const SizedBox(width: 6), AccountChip(a)],
+                            ],
+                          ),
                           const SizedBox(height: 3),
                           Text(
                             sub,
