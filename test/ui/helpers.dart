@@ -4,6 +4,7 @@
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
 import 'package:agentd_app/src/ui/fakes/fake_team_repository.dart';
+import 'package:agentd_app/src/ui/fakes/fake_watch_repository.dart';
 import 'package:agentd_app/src/ui/providers.dart';
 import 'package:agentd_app/src/ui/theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -26,6 +27,7 @@ class Fakes {
   final FakeBoardRepository board;
   late final FakeDevicesRepository devices = FakeDevicesRepository(hosts);
   final FakeTeamRepository team = FakeTeamRepository(now: DateTime.utc(2026, 12, 2, 12));
+  final FakeWatchRepository watch = FakeWatchRepository();
   final FakeProvisionService provision;
 
   List<Override> get overrides => [
@@ -35,6 +37,7 @@ class Fakes {
     boardRepositoryProvider.overrideWithValue(board),
     devicesRepositoryProvider.overrideWithValue(devices),
     teamRepositoryProvider.overrideWithValue(team),
+    watchRepositoryProvider.overrideWithValue(watch),
     provisionServiceProvider.overrideWithValue(provision),
   ];
 }

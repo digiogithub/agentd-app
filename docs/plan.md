@@ -988,3 +988,28 @@ AGED-US-0089. The daemon reports `SessionInfo.account` `{id, label?, color?, sou
   The terminal frame keeps the same widgets with or without account, so a late detection does not
   restart the terminal.
 - Tests: `test/ui/account_test.dart`, `test/data/sessions_repository_test.dart`.
+
+## Watch subscriptions (2026-12-30, not released yet)
+
+Phase 4 of agentd's watch subscriptions; contract: `docs/design/api/watch.md` of the agentd
+repository. Needs an agentd that is not released yet.
+
+- Wire: `AgentdClient.watch(action, ...)`, `AgentdWatchSource` / `AgentdWatchSub` /
+  `AgentdWatchResult`, `WatchChangedEvent`. `hook_token` (a secret, sent over SSH) is not parsed.
+- `data/watch_repository.dart`: hidden (`WatchService.unsupported`) without `info.features`
+  `watch`, without `HostConfig.canWatch`, or when the daemon answers `forbidden` / `invalid`;
+  `not_ready` is `stopped`. `decide` refuses an empty hash: over SSH the daemon would take it as
+  "whatever waits now".
+- `watchProvider(host)`: read again on `watch.changed`; the screen also refreshes every 10 s while
+  it is on top and the app in front (counters have no event). A failed refresh keeps the list.
+- `ui/screens/watch_screen.dart`: `WatchScreen`, `WatchSourceScreen` (review text as plain
+  monospace; the hash sent is the one of the answer on screen; `conflict` reloads and never
+  retries), `WatchSubscribeSheet`. Approving goes through `AppLockRepository.authenticate`, also
+  when the app lock is off; a dialog without biometrics.
+- No duplicated attention: a proposal is already a question in the Panel, so its count is only on
+  the host's row in Ajustes. `openWatchProposal` matches that question by
+  `WatchSource.questionId` and opens the review instead of the answer sheet (the question's text
+  may be cut, and the sheet has no biometric prompt). If the host can not be read, or does not
+  send the id, the sheet opens as before.
+- Creating a source is not offered (the daemon takes `source_add` only on the host).
+- Tests: `test/data/watch_repository_test.dart`, `test/ui/watch_screen_test.dart`.

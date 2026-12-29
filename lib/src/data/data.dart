@@ -15,6 +15,7 @@ import 'mail_repository.dart';
 import 'push_repository.dart';
 import 'sessions_repository.dart';
 import 'team_repository.dart';
+import 'watch_repository.dart';
 
 export 'agentd_clients.dart';
 export 'app_lock_repository.dart';
@@ -28,10 +29,11 @@ export 'push_repository.dart';
 export 'sessions_repository.dart';
 export 'shell_session.dart';
 export 'team_repository.dart';
+export 'watch_repository.dart';
 
 /// Everything the app needs, built once at start.
 class AppData {
-  AppData({required this.hosts, required this.sessions, required this.mail, required this.board, required this.devices, required this.team, required this.push, required this.provision, required this.hostKeyPrompts, required this.clients, required this.power});
+  AppData({required this.hosts, required this.sessions, required this.mail, required this.board, required this.devices, required this.team, required this.watch, required this.push, required this.provision, required this.hostKeyPrompts, required this.clients, required this.power});
 
   /// Production wiring: secure storage for keys, shared_preferences for
   /// hosts and trusted host keys, dartssh2 connections.
@@ -56,6 +58,7 @@ class AppData {
       // The hardware device key (Android Keystore / Secure Enclave) that
       // signs team approvals and roster updates.
       team: AgentdTeamRepository(clients: clients, key: deviceKey ?? ChannelDeviceKey()),
+      watch: AgentdWatchRepository(hosts: hosts, clients: clients),
       push: AgentdPushRepository(clients: clients),
       provision: provision,
       hostKeyPrompts: prompts,
@@ -70,6 +73,7 @@ class AppData {
   final BoardRepository board;
   final DevicesRepository devices;
   final TeamRepository team;
+  final WatchRepository watch;
   final PushRepository push;
   final ProvisionService provision;
   final HostKeyPrompts hostKeyPrompts;

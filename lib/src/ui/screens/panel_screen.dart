@@ -20,6 +20,7 @@ import 'panel_sheets.dart';
 import 'session_screen.dart';
 import 'team_message_card.dart';
 import 'team_screen.dart';
+import 'watch_screen.dart';
 
 class PanelScreen extends ConsumerStatefulWidget {
   const PanelScreen({super.key});
@@ -42,6 +43,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
   void _openChat(AgentSession s) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
 
   Future<void> _answerQuestion(QuestionWaiting w) async {
+    if (await openWatchProposal(context, ref, w.hostId, w.question) || !mounted) return;
     final r = await showQuestionSheet(context, session: w.session, question: w.question);
     if (r == PanelSheetResult.openAgent && mounted) _openAgent(w.hostId, w.name);
   }

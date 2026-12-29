@@ -16,6 +16,7 @@ import 'panel_agent_screen.dart';
 import 'panel_screen.dart';
 import 'panel_sheets.dart';
 import 'team_ask_card.dart';
+import 'watch_screen.dart';
 
 class AgentQuestionsScreen extends ConsumerWidget {
   const AgentQuestionsScreen({super.key, required this.hostId, required this.name, this.onOpenChat});
@@ -33,7 +34,8 @@ class AgentQuestionsScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _answer(BuildContext context, BoardSession s, AgentQuestion q) async {
+  Future<void> _answer(BuildContext context, WidgetRef ref, BoardSession s, AgentQuestion q) async {
+    if (await openWatchProposal(context, ref, s.hostId, q) || !context.mounted) return;
     final r = await showQuestionSheet(context, session: s, question: q);
     if (!context.mounted) return;
     if (r == PanelSheetResult.openAgent) {
@@ -113,7 +115,7 @@ class AgentQuestionsScreen extends ConsumerWidget {
                                     label: canOperate ? 'Responder' : 'Ver',
                                     style: canOperate ? AppButtonStyle.waiting : AppButtonStyle.outline,
                                     expand: true,
-                                    onPressed: () => _answer(context, session, question),
+                                    onPressed: () => _answer(context, ref, session, question),
                                   ),
                                 ],
                               ),

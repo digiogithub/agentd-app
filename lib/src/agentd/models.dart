@@ -1016,3 +1016,139 @@ class AgentdChat {
   /// The items are only the entries after `after`.
   final bool partial;
 }
+
+// ---------------------------------------------------------------------------
+// Watch subscriptions (op watch; agentd docs/design/api/watch.md)
+// ---------------------------------------------------------------------------
+
+/// `info.features` entry of daemons that serve op watch.
+const watchFeature = 'watch';
+
+/// A source (`WatchSourceInfo`). `hook_token`, a secret, is not read.
+class AgentdWatchSource {
+  const AgentdWatchSource({
+    required this.name,
+    this.type = '',
+    this.state = '',
+    this.updatePending = false,
+    this.proposedBy = '',
+    this.hash = '',
+    this.running = false,
+    this.down = false,
+    this.lastError = '',
+    this.lastRun,
+    this.events = 0,
+    this.subs = 0,
+    this.review = '',
+    this.questionId = 0,
+  });
+  factory AgentdWatchSource.fromJson(Json j) => AgentdWatchSource(
+    name: _str(j['name']),
+    type: _str(_map(j['def'])['type']),
+    state: _str(j['state']),
+    updatePending: _bool(j['update_pending']),
+    proposedBy: _str(j['proposed_by']),
+    hash: _str(j['hash']),
+    running: _bool(j['running']),
+    down: _bool(j['down']),
+    lastError: _str(j['last_error']),
+    lastRun: parseGoTime(j['last_run']),
+    events: _int(j['events']),
+    subs: _int(j['subs']),
+    review: _str(j['review']),
+    questionId: _int(j['question_id']),
+  );
+  final String name;
+
+  /// exec | http | prometheus | webhook | lua | ext | agentd.
+  final String type;
+
+  /// approved | pending | rejected.
+  final String state;
+  final bool updatePending;
+  final String proposedBy;
+
+  /// source_show: the version waiting for a decision; sources: the one that
+  /// runs (never used to approve).
+  final String hash;
+  final bool running;
+  final bool down;
+  final String lastError;
+  final DateTime? lastRun;
+  final int events;
+  final int subs;
+
+  /// source_show only: the text a person reads before deciding.
+  final String review;
+
+  /// Mailbox id of the open question about the proposal (0: none).
+  final int questionId;
+}
+
+/// A subscription (`WatchSubInfo`).
+class AgentdWatchSub {
+  const AgentdWatchSub({
+    required this.id,
+    this.session = '',
+    this.source = '',
+    this.match = '',
+    this.exclude = '',
+    this.where = const {},
+    this.once = false,
+    this.state = '',
+    this.reason = '',
+    this.expiresAt,
+    this.matched = 0,
+    this.unread = 0,
+    this.oldestUnread,
+  });
+  factory AgentdWatchSub.fromJson(Json j) => AgentdWatchSub(
+    id: _str(j['id']),
+    session: _str(j['session']),
+    source: _str(j['source']),
+    match: _str(j['match']),
+    exclude: _str(j['exclude']),
+    where: _strMap(j['where']),
+    once: _bool(j['once']),
+    state: _str(j['state']),
+    reason: _str(j['reason']),
+    expiresAt: parseGoTime(j['expires_at']),
+    matched: _int(j['matched']),
+    unread: _int(j['unread_events']),
+    oldestUnread: parseGoTime(j['oldest_unread']),
+  );
+  final String id;
+  final String session;
+  final String source;
+  final String match;
+  final String exclude;
+  final Map<String, String> where;
+  final bool once;
+
+  /// active | paused.
+  final String state;
+  final String reason;
+  final DateTime? expiresAt;
+  final int matched;
+  final int unread;
+  final DateTime? oldestUnread;
+}
+
+/// Answer of op watch; each action fills what it needs.
+class AgentdWatchResult {
+  const AgentdWatchResult({this.sources = const [], this.subs = const [], this.seen = 0, this.matched = 0, this.samples = const [], this.note = ''});
+  factory AgentdWatchResult.fromJson(Json j) => AgentdWatchResult(
+    sources: [for (final s in _list(j['sources'])) AgentdWatchSource.fromJson(_map(s))],
+    subs: [for (final s in _list(j['subs'])) AgentdWatchSub.fromJson(_map(s))],
+    seen: _int(j['seen']),
+    matched: _int(j['matched']),
+    samples: [for (final s in _list(j['samples'])) _str(s)],
+    note: _str(j['note']),
+  );
+  final List<AgentdWatchSource> sources;
+  final List<AgentdWatchSub> subs;
+  final int seen;
+  final int matched;
+  final List<String> samples;
+  final String note;
+}

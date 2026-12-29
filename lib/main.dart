@@ -123,6 +123,7 @@ Widget buildApp({
       boardRepositoryProvider.overrideWithValue(data.board),
       devicesRepositoryProvider.overrideWithValue(data.devices),
       teamRepositoryProvider.overrideWithValue(data.team),
+      watchRepositoryProvider.overrideWithValue(data.watch),
       pushRepositoryProvider.overrideWithValue(data.push),
       if (Platform.isAndroid || Platform.isIOS) pushMessagingProvider.overrideWithValue(FirebasePushMessaging()),
       if (Platform.isAndroid || Platform.isIOS) approvalKeyProvider.overrideWithValue(ChannelApprovalKey()),

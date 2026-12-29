@@ -343,6 +343,25 @@ other device sees only itself and may revoke only itself. Revoking the phone you
 removes the host from the app (the dialog says so): pair it again with `agentd relay invite`.
 
 
+## Watch subscriptions
+
+Ajustes > Suscripciones lists the hosts whose agentd serves watch subscriptions (agentd-watch: it
+reads commands, webs, mail and other sources, and leaves a notice in the mailbox of the subscribed
+agents). It needs SSH, or an owner relay device with the operate scope and no session limit;
+elsewhere, and with an older agentd, the section is hidden. If the service is stopped the screen
+shows how to start it.
+
+- **Por revisar**: sources proposed by an agent. **Revisar** shows the whole text the host wrote
+  about it; **Aprobar** asks for the fingerprint or face (a confirmation on a phone without one),
+  because the source then runs unattended with your permissions. If the proposal changed meanwhile,
+  nothing is sent and the new text is shown. Answering its question in the Panel opens the same
+  screen.
+- **Agentes suscritos**: pause, resume, renew or cancel a subscription.
+- **Fuentes**: state and last error, subscribe a running agent (with a filter you can try first),
+  see what it does, remove it.
+
+New sources are created on the host (`agentd watch`) or proposed by an agent, not in the app.
+
 ## Team channels: device key (M1)
 
 Each install has one team device key (ECDSA P-256, `es256`) that signs approvals, roster updates

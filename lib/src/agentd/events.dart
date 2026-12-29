@@ -31,6 +31,7 @@ abstract final class EventKind {
   static const taskChanged = 'task.changed';
   static const noteChanged = 'note.changed';
   static const approvalChanged = 'approval.changed';
+  static const watchChanged = 'watch.changed';
   static const resync = 'resync';
   static const heartbeat = 'heartbeat';
   static const bye = 'bye';
@@ -158,6 +159,8 @@ sealed class AgentdEvent {
           requester: jsonStr(d['requester']),
           state: jsonStr(d['state']),
         );
+      case EventKind.watchChanged:
+        return WatchChangedEvent(seq: seq, epoch: epoch, time: time, data: data, linked: jsonBool(d['linked']));
       case EventKind.resync:
         return ResyncEvent(epoch: epoch, time: time, data: data, reason: jsonStr(d['reason']));
       case EventKind.heartbeat:
@@ -331,6 +334,15 @@ class NoteChangedEvent extends AgentdEvent {
   /// open | assigned | done (absent when [removed]).
   final String? state;
   final bool removed;
+}
+
+/// A watch source, proposal or subscription changed, or the agentd-watch
+/// service linked or unlinked. Host wide, no detail: call op watch.
+class WatchChangedEvent extends AgentdEvent {
+  const WatchChangedEvent({super.seq, super.epoch, super.time, super.data, required this.linked}) : super(kind: EventKind.watchChanged);
+
+  /// Whether the service is running.
+  final bool linked;
 }
 
 /// Events were lost (reason overflow | since_seq_too_old | epoch_mismatch):

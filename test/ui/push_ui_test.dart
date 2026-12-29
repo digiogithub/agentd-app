@@ -13,6 +13,7 @@ import 'package:agentd_app/src/ui/screens/session_screen.dart';
 import 'package:agentd_app/src/ui/screens/team_screen.dart';
 import 'package:agentd_app/src/ui/widgets/bottom_nav.dart';
 import 'package:agentd_app/src/ui/widgets/common.dart';
+import 'package:agentd_app/src/ui/screens/settings_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,6 +141,7 @@ void main() {
     await tester.tap(find.text('Ajustes').last);
     await settle(tester);
     final sw = find.byKey(const ValueKey('push-switch'));
+    await tester.scrollUntilVisible(sw, 200, scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(sw);
     await tester.pump();
     expect(find.text('Notificaciones push'), findsOneWidget);

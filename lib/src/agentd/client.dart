@@ -413,6 +413,21 @@ class AgentdClient {
     return r['removed'] is int ? r['removed'] as int : 0;
   }
 
+  // ---- Watch subscriptions (agentd docs/design/api/watch.md) ----
+
+  /// Op watch: [action] with the arguments it takes. `not_ready` when the
+  /// agentd-watch service is not running; approve and reject need the [hash]
+  /// of the source_show answer the user read (`conflict`: it changed).
+  Future<AgentdWatchResult> watch(String action, {String? source, String? hash, String? id, String? session, String? match, bool once = false}) async =>
+      AgentdWatchResult.fromJson(
+        await _callMap(
+          'watch',
+          compactArgs({'action': action, 'source': source, 'hash': hash, 'id': id, 'session': session, 'match': match, 'once': once}),
+          // A test may run the source's command once (20 s at most).
+          action == 'test' ? const Duration(seconds: 30) : null,
+        ),
+      );
+
   // ---- Streams ----
 
   /// Opens a resilient event subscription (see [AgentdSubscription]).

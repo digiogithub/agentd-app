@@ -22,6 +22,7 @@ import 'debug_approval_screen.dart';
 import 'devices_screen.dart';
 import 'team_link_screen.dart';
 import 'team_screen.dart';
+import 'watch_screen.dart';
 
 /// The privacy policy on the agentd website, also linked from the Play listing.
 final privacyPolicyUrl = Uri.parse('https://digiogithub.github.io/agentd/es/privacy/');
@@ -81,7 +82,7 @@ class SettingsScreen extends ConsumerWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
 
-    Widget link(String title, String value, VoidCallback onTap, {bool divider = true, String? detail}) => Semantics(
+    Widget link(String title, String value, VoidCallback onTap, {bool divider = true, String? detail, Color? valueColor}) => Semantics(
       container: true,
       button: true,
       label: [title, ?detail, value].join(', '),
@@ -112,7 +113,7 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
               ),
-              Flexible(child: Text(value, overflow: TextOverflow.ellipsis, style: AppFonts.inter(size: 12.5, color: AppColors.muted))),
+              Flexible(child: Text(value, overflow: TextOverflow.ellipsis, style: AppFonts.inter(size: 12.5, color: valueColor ?? AppColors.muted))),
               const SizedBox(width: 10),
               Icon(Icons.chevron_right, size: 16, color: AppColors.muted),
             ],
@@ -120,6 +121,38 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+
+    // Watch subscriptions: one row per host whose daemon serves them, with
+    // the proposals to review (each is also a question in the Panel, so they
+    // are not counted anywhere else).
+    List<Widget> watchSection() {
+      final rows = [
+        for (final h in agentdHosts)
+          if (h.config.canWatch)
+            if (ref.watch(watchProvider(h.config.id)).value case final w? when w.service != WatchService.unsupported) (h.config, w),
+      ];
+      if (rows.isEmpty) return const [];
+      return [
+        const SizedBox(height: 18),
+        const SectionLabel('Suscripciones'),
+        const SizedBox(height: 8),
+        group([
+          for (final (i, (c, w)) in rows.indexed)
+            KeyedSubtree(
+              key: ValueKey('watch-host-${c.id}'),
+              child: link(
+                c.name,
+                watchSummary(w),
+                () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WatchScreen(hostId: c.id))),
+                valueColor: w.proposals.isEmpty ? null : AppColors.waiting,
+                divider: i < rows.length - 1,
+              ),
+            ),
+        ]),
+        const SizedBox(height: 8),
+        Text('Lo que el host vigila para avisar a tus agentes, y las fuentes que te proponen.', style: AppText.caption),
+      ];
+    }
 
     // Team channels: one row per team of each agentd host, then the way to
     // join one (no section when there is neither).
@@ -276,6 +309,7 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text('Quién puede entrar en cada host por agentd-relay. Revocar corta el acceso hasta emparejar de nuevo.', style: AppText.caption),
                 ],
+                ...watchSection(),
                 ...teamSection(),
                 const SizedBox(height: 18),
                 const SectionLabel('Dictado'),

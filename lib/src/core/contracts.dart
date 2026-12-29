@@ -203,6 +203,10 @@ class HostConfig {
   /// sessions (the daemon answers `forbidden` to the others).
   bool get canBacklog => !isRelay || (canOperate && relay?.kind != 'guest' && (relay?.sessions.isEmpty ?? true));
 
+  /// May see and manage the host's watch subscriptions: the same devices as
+  /// [canBacklog] (agentd's relay gate for op watch).
+  bool get canWatch => canBacklog;
+
   /// May link this host to a team and unlink it: the same devices as
   /// [canBacklog] (agentd's relay gate for host-wide team ops).
   bool get canManageTeams => canBacklog;
@@ -1224,6 +1228,187 @@ abstract class DevicesRepository {
   /// removes the host from the app, since it is unreachable from then on.
   /// Throws [DevicesException].
   Future<void> revoke(String hostId, String deviceId);
+}
+
+// ---------------------------------------------------------------------------
+// Watch subscriptions: agentd-watch reads sources and leaves a mailbox
+// notice for the subscribed agents (agentd docs/design/api/watch.md).
+// ---------------------------------------------------------------------------
+
+enum WatchService {
+  /// The daemon does not serve op watch to this device: the UI hides it.
+  unsupported,
+
+  /// The daemon serves it but agentd-watch is not running on the host.
+  stopped,
+  running,
+}
+
+enum WatchSourceState { approved, pending, rejected }
+
+/// What agentd-watch reads. An agent proposes it, a person approves it.
+class WatchSource {
+  const WatchSource({
+    required this.name,
+    this.type = '',
+    this.state = WatchSourceState.approved,
+    this.updatePending = false,
+    this.proposedBy = '',
+    this.hash = '',
+    this.running = false,
+    this.down = false,
+    this.lastError = '',
+    this.lastRun,
+    this.events = 0,
+    this.subs = 0,
+    this.review = '',
+    this.questionId = 0,
+  });
+  final String name;
+
+  /// exec | http | prometheus | webhook | lua | ext | agentd.
+  final String type;
+  final WatchSourceState state;
+
+  /// Approved, with a changed version waiting for a decision.
+  final bool updatePending;
+  final String proposedBy;
+
+  /// Only the hash of a [WatchRepository.source] answer may be used to
+  /// decide: the one of a listed source is the version that runs.
+  final String hash;
+  final bool running;
+  final bool down;
+  final String lastError;
+  final DateTime? lastRun;
+  final int events;
+  final int subs;
+
+  /// What the user reads before deciding, whole and as plain text
+  /// ([WatchRepository.source] only).
+  final String review;
+
+  /// The open [AgentQuestion.id] about the same proposal (0: none).
+  final int questionId;
+
+  /// The daemon's own sessions: always there, can not be removed.
+  bool get builtin => type == 'agentd';
+
+  bool get needsDecision => state == WatchSourceState.pending || updatePending;
+}
+
+/// An agent subscribed to a source.
+class WatchSubscription {
+  const WatchSubscription({
+    required this.id,
+    required this.session,
+    required this.source,
+    this.match = '',
+    this.exclude = '',
+    this.where = const {},
+    this.once = false,
+    this.paused = false,
+    this.reason = '',
+    this.expiresAt,
+    this.matched = 0,
+    this.unread = 0,
+    this.oldestUnread,
+  });
+  final String id;
+  final String session;
+  final String source;
+
+  /// Regular expressions, and field globs ([where]).
+  final String match;
+  final String exclude;
+  final Map<String, String> where;
+  final bool once;
+  final bool paused;
+
+  /// Why it is paused or not receiving, as the service says it.
+  final String reason;
+  final DateTime? expiresAt;
+  final int matched;
+
+  /// Events the agent has not read yet.
+  final int unread;
+  final DateTime? oldestUnread;
+}
+
+/// Result of trying a filter. [samples] is untrusted external text.
+class WatchTest {
+  const WatchTest({this.seen = 0, this.matched = 0, this.samples = const []});
+  final int seen;
+  final int matched;
+  final List<String> samples;
+}
+
+/// The watch service of one host.
+class HostWatch {
+  const HostWatch({required this.service, this.sources = const [], this.subs = const []});
+  final WatchService service;
+
+  /// The built-in one first.
+  final List<WatchSource> sources;
+  final List<WatchSubscription> subs;
+
+  List<WatchSource> get proposals => [for (final s in sources) if (s.needsDecision) s];
+}
+
+enum WatchFailure {
+  forbidden,
+  notFound,
+
+  /// The proposal changed or was already decided: show it again.
+  conflict,
+
+  /// A bad filter or argument.
+  invalid,
+
+  /// The agent has too many subscriptions.
+  busy,
+
+  /// agentd-watch is not running.
+  stopped,
+
+  /// The host is offline or did not answer.
+  unavailable,
+}
+
+class WatchException implements Exception {
+  const WatchException(this.failure, [this.message = '']);
+  final WatchFailure failure;
+  final String message;
+
+  @override
+  String toString() => 'WatchException(${failure.name}): $message';
+}
+
+/// Every method throws [WatchException].
+abstract class WatchRepository {
+  Future<HostWatch> load(String hostId);
+
+  /// Fires when [load] would answer something else (not for the counters:
+  /// those need a refresh while they are on screen).
+  Stream<void> changes(String hostId);
+
+  /// One source with its [WatchSource.review] and the hash to decide on it.
+  Future<WatchSource> source(String hostId, String name);
+
+  /// Approves or rejects the version with [hash], the one the user read.
+  Future<void> decide(String hostId, String name, {required String hash, required bool approve});
+
+  /// Removes a source and its subscriptions.
+  Future<void> removeSource(String hostId, String name);
+
+  Future<void> subscribe(String hostId, {required String source, required String session, String match = '', bool once = false});
+  Future<void> pause(String hostId, String id);
+  Future<void> resume(String hostId, String id);
+
+  /// Restarts the expiry with the service's default duration.
+  Future<void> renew(String hostId, String id);
+  Future<void> cancel(String hostId, String id);
+  Future<WatchTest> test(String hostId, {required String source, String match = ''});
 }
 
 /// What a tapped push notification points at (FCM data of the daemon's

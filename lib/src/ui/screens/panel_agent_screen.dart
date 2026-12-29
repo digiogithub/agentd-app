@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/panel_widgets.dart';
 import 'panel_sheets.dart';
 import 'session_screen.dart';
+import 'watch_screen.dart';
 
 class PanelAgentScreen extends ConsumerStatefulWidget {
   const PanelAgentScreen({super.key, required this.hostId, required this.name});
@@ -41,7 +42,10 @@ class _PanelAgentScreenState extends ConsumerState<PanelAgentScreen> {
   void _openChat(AgentSession s) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionScreen(session: s)));
 
   // "Abrir agente" of the sheet lands here: this is that screen already.
-  Future<void> _answer(BoardSession s, AgentQuestion q) => showQuestionSheet(context, session: s, question: q);
+  Future<void> _answer(BoardSession s, AgentQuestion q) async {
+    if (await openWatchProposal(context, ref, s.hostId, q) || !mounted) return;
+    await showQuestionSheet(context, session: s, question: q);
+  }
 
   Future<void> _send(AgentSession? live) async {
     final body = _text.text.trim();

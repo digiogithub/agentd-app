@@ -9,6 +9,7 @@
 //     boardRepositoryProvider.overrideWithValue(data.board),
 //     devicesRepositoryProvider.overrideWithValue(data.devices),
 //     teamRepositoryProvider.overrideWithValue(data.team),
+//     watchRepositoryProvider.overrideWithValue(data.watch),
 //     provisionServiceProvider.overrideWithValue(data.provision),
 //     hostKeyPromptsProvider.overrideWithValue(data.hostKeyPrompts),
 //   ], child: const AgentdApp())
@@ -27,6 +28,7 @@ import '../stepup/broker_pins.dart';
 import 'fakes/fake_app_lock_repository.dart';
 import 'fakes/fake_repositories.dart';
 import 'fakes/fake_team_repository.dart';
+import 'fakes/fake_watch_repository.dart';
 import 'screens/qr_scan_screen.dart';
 
 final hostsRepositoryProvider = Provider<HostsRepository>((ref) => FakeHostsRepository());
@@ -358,6 +360,53 @@ final devicesProvider = FutureProvider.autoDispose.family<List<PairedDevice>, St
   (ref, hostId) => ref.watch(devicesRepositoryProvider).devices(hostId),
   retry: (_, _) => null,
 );
+
+final watchRepositoryProvider = Provider<WatchRepository>((ref) => FakeWatchRepository());
+
+/// The watch service of a host (Ajustes > Suscripciones), read again on its
+/// changes. No automatic retry, like [devicesProvider].
+final watchProvider = AsyncNotifierProvider.autoDispose.family<WatchNotifier, HostWatch, String>(WatchNotifier.new, retry: (_, _) => null);
+
+class WatchNotifier extends AsyncNotifier<HostWatch> {
+  WatchNotifier(this.hostId);
+  final String hostId;
+  bool _running = false;
+  bool _again = false;
+
+  @override
+  Future<HostWatch> build() async {
+    final repo = ref.watch(watchRepositoryProvider);
+    final w = await repo.load(hostId);
+    // An older daemon refuses the event kind: do not ask it.
+    if (w.service != WatchService.unsupported && ref.mounted) {
+      final sub = repo.changes(hostId).listen((_) => refresh());
+      ref.onDispose(sub.cancel);
+    }
+    return w;
+  }
+
+  /// Reads it again (one request at a time). A failure keeps what is shown.
+  Future<void> refresh() async {
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    try {
+      do {
+        _again = false;
+        try {
+          final w = await ref.read(watchRepositoryProvider).load(hostId);
+          if (ref.mounted) state = AsyncData(w);
+        } on WatchException {
+          // Kept: the next change or refresh reads it again.
+        }
+      } while (_again && ref.mounted);
+    } finally {
+      _running = false;
+    }
+  }
+}
 
 /// Host name by id ('' when unknown), for subtitles.
 /// The saved config of a host (null while unknown). Relay hosts carry their
