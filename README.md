@@ -355,7 +355,7 @@ shows how to start it.
   about it; **Aprobar** asks for the fingerprint or face (a confirmation on a phone without one),
   because the source then runs unattended with your permissions. If the proposal changed meanwhile,
   nothing is sent and the new text is shown. Answering its question in the Panel opens the same
-  screen.
+  screen; from the car or the voice mode it can not be answered.
 - **Agentes suscritos**: pause, resume, renew or cancel a subscription.
 - **Fuentes**: state and last error, subscribe a running agent (with a filter you can try first),
   see what it does, remove it.

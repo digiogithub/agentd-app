@@ -932,6 +932,10 @@ class AgentQuestion {
   final DateTime? createdAt;
 }
 
+/// Whether [q] has the answers of a question about a proposed watch source
+/// ([WatchSource.questionId] says if it really is one).
+bool looksLikeWatchProposal(AgentQuestion q) => q.options.length == 2 && q.options[0] == 'Aprobar' && q.options[1] == 'Rechazar';
+
 /// One agentd session on the board.
 class BoardSession {
   const BoardSession({

@@ -2,6 +2,7 @@
 import 'package:agentd_app/src/car/car_hub.dart';
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
+import 'package:agentd_app/src/ui/fakes/fake_watch_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _host = HostConfig(id: 'h1', name: 'estudio', host: 'estudio.local', user: 'jose');
@@ -50,7 +51,7 @@ void main() {
       _menuSession(),
     ]);
     board = FakeBoardRepository(boards: {'h1': _board()});
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, viewTimeout: const Duration(milliseconds: 200), settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, viewTimeout: const Duration(milliseconds: 200), settleTimeout: const Duration(milliseconds: 200));
   });
 
   tearDown(() => hub.dispose());
@@ -123,6 +124,44 @@ void main() {
     expect(board.calls.single.arg, 'Ventana de mantenimiento');
   });
 
+  test('the question of a proposed source is only decided on the phone', () async {
+    HostBoard proposal(List<String> options) => HostBoard(hostId: 'h1', sessions: [
+          BoardSession(hostId: 'h1', name: 'codex@api', questions: [AgentQuestion(id: 41, body: 'Fuente cola', options: options)]),
+        ]);
+    HostWatch pending(int questionId) =>
+        HostWatch(service: WatchService.running, sources: [WatchSource(name: 'cola', state: WatchSourceState.pending, questionId: questionId)]);
+    const pair = ['Aprobar', 'Rechazar'];
+    final refused = throwsA(isA<CarActionException>().having((e) => e.message, 'message', contains('móvil')));
+    for (final (options, watched, error, blocked) in [
+      (pair, pending(41), null, true),
+      (pair, pending(0), null, true),
+      (pair, pending(99), null, false),
+      (pair, null, const WatchException(WatchFailure.unavailable), true),
+      (const ['Sí', 'No'], pending(41), const WatchException(WatchFailure.unavailable), false),
+    ]) {
+      await hub.dispose();
+      board = FakeBoardRepository(boards: {'h1': proposal(options)});
+      final watch = FakeWatchRepository(hosts: {'h1': ?watched})..loadError = error;
+      hub = CarHub(watch: watch, hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+      hub.start();
+      await settle();
+      if (blocked) {
+        await expectLater(hub.reply(_key, 'aprobar'), refused);
+        await expectLater(hub.answer('h1', 41, 'Aprobar'), refused);
+        expect(board.calls, isEmpty);
+      } else {
+        await hub.reply(_key, options.first);
+        await hub.answer('h1', 41, options.first);
+        expect(board.calls, hasLength(2));
+      }
+    }
+    // A notification reply that arrives before the board: asked by its id.
+    await hub.dispose();
+    hub = CarHub(watch: FakeWatchRepository(hosts: {'h1': pending(41)}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero);
+    hub.start();
+    await expectLater(hub.answer('h1', 41, 'Aprobar'), refused);
+  });
+
   test('voice reply with free words answers with the words', () async {
     hub.start();
     await settle();
@@ -155,7 +194,7 @@ void main() {
         state: HostState.online,
       ),
     ]);
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     final notices = <CarNotice>[];
     hub.notices.listen(notices.add);
     hub.start();
@@ -175,7 +214,7 @@ void main() {
   });
 
   test('a reply right after a cold start waits for the board', () async {
-    hub = CarHub(hosts: hosts, sessions: sessions, board: _SlowBoard(board), debounce: Duration.zero, settleTimeout: const Duration(seconds: 2));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: _SlowBoard(board), debounce: Duration.zero, settleTimeout: const Duration(seconds: 2));
     hub.start();
     // The board arrives 100 ms later: the reply must still answer the question.
     expect(await hub.reply(_key, 'uno'), 'Respondido a codex@api: Migración en caliente');
@@ -184,7 +223,7 @@ void main() {
 
   test('offline hosts drop out of the snapshot', () async {
     hosts = FakeHostsRepository(hosts: const [HostStatus(_host)]);
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     final snaps = <Map<String, Object?>>[];
     hub.snapshots.listen(snaps.add);
     hub.start();
@@ -213,7 +252,7 @@ void main() {
 
   test('interrupt is refused on a view-only device or a gone agent', () async {
     hosts = FakeHostsRepository(hosts: [HostStatus(_relay(RelayScope.view), state: HostState.online)]);
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     hub.start();
     await settle();
     await expectLater(hub.interrupt(_key), throwsA(isA<CarActionException>().having((e) => e.message, 'message', 'Este dispositivo solo puede mirar en ese host')));
@@ -223,7 +262,7 @@ void main() {
 
   test('projects and launch on an admin host', () async {
     final s = _ProjectsSessions(sessions);
-    hub = CarHub(hosts: hosts, sessions: s, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: s, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     hub.start();
     await settle();
     expect(await hub.projects('h1'), ['webapp', 'api']);
@@ -241,7 +280,7 @@ void main() {
     const refused = 'Este dispositivo no puede lanzar agentes en ese host';
     for (final cfg in [_relay(RelayScope.view), _relay(RelayScope.operate, kind: 'guest')]) {
       hosts = FakeHostsRepository(hosts: [HostStatus(cfg, state: HostState.online)]);
-      hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+      hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
       hub.start();
       await settle();
       expect((hub.snapshot['hostEntries']! as List).single, containsPair('canLaunch', false));
@@ -252,7 +291,7 @@ void main() {
     }
     expect(sessions.calls, isEmpty);
     hosts = FakeHostsRepository(hosts: [HostStatus(_relay(RelayScope.operate, kind: 'owner'), state: HostState.online)]);
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     hub.start();
     await settle();
     expect((hub.snapshot['hostEntries']! as List).single, containsPair('canLaunch', true));
@@ -260,7 +299,7 @@ void main() {
   });
 
   test('a failed launch is a Spanish refusal', () async {
-    hub = CarHub(hosts: hosts, sessions: _FailingLaunch(sessions), board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: _FailingLaunch(sessions), board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     hub.start();
     await settle();
     await expectLater(hub.launch('h1', 'webapp'), throwsA(isA<CarActionException>().having((e) => e.message, 'message', 'Por relay usa un alias o una ruta absoluta')));

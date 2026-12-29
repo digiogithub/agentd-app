@@ -6,7 +6,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,7 +70,7 @@ String watchReason(String r) {
 /// biometric prompt. False when the question is about something else (or the
 /// daemon does not say): answer it as any other.
 Future<bool> openWatchProposal(BuildContext context, WidgetRef ref, String hostId, AgentQuestion question) async {
-  if (!listEquals(question.options, const ['Aprobar', 'Rechazar'])) return false;
+  if (!looksLikeWatchProposal(question)) return false;
   final WatchSource? source;
   try {
     source = (await ref.read(watchRepositoryProvider).load(hostId)).proposals.where((s) => s.questionId == question.id).firstOrNull;

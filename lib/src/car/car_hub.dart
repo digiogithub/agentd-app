@@ -40,11 +40,12 @@ class CarActionException implements Exception {
 const kVoiceDefaultHarness = 'claude';
 
 class CarHub {
-  CarHub({required this.hosts, required this.sessions, required this.board, this.debounce = const Duration(milliseconds: 300), this.viewTimeout = const Duration(seconds: 10), this.settleTimeout = const Duration(seconds: 20)});
+  CarHub({required this.hosts, required this.sessions, required this.board, required this.watch, this.debounce = const Duration(milliseconds: 300), this.viewTimeout = const Duration(seconds: 10), this.settleTimeout = const Duration(seconds: 20)});
 
   final HostsRepository hosts;
   final SessionsRepository sessions;
   final BoardRepository board;
+  final WatchRepository watch;
   final Duration debounce;
   final Duration viewTimeout;
 
@@ -242,10 +243,30 @@ class CarHub {
     if (!cfg.canLaunch) throw const CarActionException('Este dispositivo no puede lanzar agentes en ese host');
   }
 
+  /// Refuses to answer the question about a proposed watch source: approving
+  /// it runs a command unattended, so it is decided on the phone, with its
+  /// whole text on screen and the biometric prompt. [q] is null when the
+  /// board does not have the question (yet). When the host can not say, a
+  /// question that looks like a proposal is refused too.
+  Future<void> _checkNotProposal(String hostId, int questionId, AgentQuestion? q) async {
+    if (q != null && !looksLikeWatchProposal(q)) return;
+    bool proposal;
+    try {
+      final w = await watch.load(hostId);
+      // Id 0: proposed a moment ago, its question is not linked yet.
+      proposal = w.proposals.any((s) => s.questionId == questionId || (q != null && s.questionId == 0));
+    } on WatchException {
+      proposal = true;
+    }
+    if (proposal) throw const CarActionException('Es una fuente que hay que aprobar: revísala en el móvil');
+  }
+
   /// Answers question [questionId] of [hostId] with [text].
   Future<void> answer(String hostId, int questionId, String text) async {
     if (_config(hostId) == null) await hosts.watch().firstWhere((h) => h.any((x) => x.config.id == hostId)).timeout(settleTimeout, onTimeout: () => const []);
     _checkOperate(hostId);
+    final q = [for (final s in _boards[hostId]?.sessions ?? const <BoardSession>[]) ...s.questions].where((q) => q.id == questionId).firstOrNull;
+    await _checkNotProposal(hostId, questionId, q);
     await board.answer(hostId, questionId, text);
   }
 
@@ -320,6 +341,7 @@ class CarHub {
     _checkOperate(s.hostId);
     final q = _boardSession(key)?.questions.firstOrNull;
     if (q != null) {
+      await _checkNotProposal(s.hostId, q.id, q);
       final i = matchSpokenOption(t, q.options);
       final body = i == null ? t : q.options[i];
       await board.answer(s.hostId, q.id, body);

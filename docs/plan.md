@@ -1011,5 +1011,8 @@ repository. Needs an agentd that is not released yet.
   `WatchSource.questionId` and opens the review instead of the answer sheet (the question's text
   may be cut, and the sheet has no biometric prompt). If the host can not be read, or does not
   send the id, the sheet opens as before.
+- Android Auto, CarPlay and the voice mode (`CarHub`) refuse to answer that question and send the
+  user to the phone; also when the host can not be read and the question has the
+  Aprobar / Rechazar options.
 - Creating a source is not offered (the daemon takes `source_add` only on the host).
 - Tests: `test/data/watch_repository_test.dart`, `test/ui/watch_screen_test.dart`.

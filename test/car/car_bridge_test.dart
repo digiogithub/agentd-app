@@ -2,6 +2,7 @@ import 'package:agentd_app/src/car/car_bridge.dart';
 import 'package:agentd_app/src/car/car_hub.dart';
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
+import 'package:agentd_app/src/ui/fakes/fake_watch_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,7 +26,7 @@ void main() {
       ]),
     });
     final hub = CarHub(
-      hosts: FakeHostsRepository(hosts: const [HostStatus(HostConfig(id: 'h1', name: 'estudio', host: 'e', user: 'j'), state: HostState.online)]),
+      watch: FakeWatchRepository(hosts: {}), hosts: FakeHostsRepository(hosts: const [HostStatus(HostConfig(id: 'h1', name: 'estudio', host: 'e', user: 'j'), state: HostState.online)]),
       sessions: FakeSessionsRepository(sessions: const []),
       board: board,
       debounce: Duration.zero,

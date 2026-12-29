@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agentd_app/src/car/car_hub.dart';
 import 'package:agentd_app/src/core/contracts.dart';
 import 'package:agentd_app/src/ui/fakes/fake_repositories.dart';
+import 'package:agentd_app/src/ui/fakes/fake_watch_repository.dart';
 import 'package:agentd_app/src/voice/voice_controller.dart';
 import 'package:agentd_app/src/voice/voice_port.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,7 +134,7 @@ void main() {
     hosts = FakeHostsRepository(hosts: [HostStatus(host, state: HostState.online)]);
     sessions = FakeSessionsRepository(sessions: [_api(), _web(menu: menu)]);
     board = FakeBoardRepository(boards: {'estudio': _board(question: question)});
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, viewTimeout: const Duration(milliseconds: 200), settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, viewTimeout: const Duration(milliseconds: 200), settleTimeout: const Duration(milliseconds: 200));
     port = FakeVoicePort();
     timers = [];
     voice = VoiceController(port: port, hub: hub, timer: _timers((t) => timers.add(t)), noticeDelay: const Duration(milliseconds: 5));
@@ -159,7 +160,7 @@ void main() {
     hosts = FakeHostsRepository(hosts: const [HostStatus(_host, state: HostState.online)]);
     sessions = FakeSessionsRepository(sessions: [_api()]);
     board = FakeBoardRepository(boards: {'estudio': _board()});
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero);
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero);
     port = FakeVoicePort();
     voice = VoiceController(port: port, hub: hub, timer: _timers(), noticeDelay: const Duration(milliseconds: 5));
     await voice.start();
@@ -375,7 +376,7 @@ void main() {
     hosts = FakeHostsRepository(hosts: const [HostStatus(_host, state: HostState.online)]);
     sessions = FakeSessionsRepository(sessions: [_api(), _web(menu: true)]);
     board = FakeBoardRepository(boards: {'estudio': _board(question: true)});
-    hub = CarHub(hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
+    hub = CarHub(watch: FakeWatchRepository(hosts: {}), hosts: hosts, sessions: sessions, board: board, debounce: Duration.zero, settleTimeout: const Duration(milliseconds: 200));
     port = FakeVoicePort();
     voice = VoiceController(port: port, hub: hub, timer: _timers(), noticeDelay: const Duration(milliseconds: 5));
     await voice.start();

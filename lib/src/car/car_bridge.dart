@@ -32,7 +32,7 @@ import 'car_hub.dart';
 Future<void> runCarEngine() async {
   WidgetsFlutterBinding.ensureInitialized();
   final data = AppData.create();
-  final hub = CarHub(hosts: data.hosts, sessions: data.sessions, board: data.board);
+  final hub = CarHub(hosts: data.hosts, sessions: data.sessions, board: data.board, watch: data.watch);
   // The voice mode shares the hub; its handler must exist before `ready`
   // releases the calls queued natively. Settings are read from the app's
   // store at each start (the app writes them in its own engine).
