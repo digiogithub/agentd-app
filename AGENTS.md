@@ -46,8 +46,10 @@ On machines with Sluice, run the checks through its `verify` tool instead of the
 
 After pushing a `v*` tag, run `scripts/release.sh` (or `--dry-run` to build and check only): signed
 split APKs in `dist/release-<version>/` (gitignored) published as the latest GitHub Release. It also builds
-the Play bundle `agentd-app-<version>-<5000+build>.aab` (not on GitHub): upload it to the Play internal
-testing track (app `es.digio.agentd`, DIGIO account, Play App Signing with the same key) with
+two Play bundles (not on GitHub): `agentd-app-<version>-<6000+build>.aab` for internal testing and
+`agentd-app-<version>-<5000+build>.aab` for production, without the Android Auto Panel (Play rejects the
+Panel there: never upload the 6000 one to production or open testing). Upload to the Play internal
+testing track (`--track production` for the public one; app `es.digio.agentd`, DIGIO account, Play App Signing with the same key) with
 `scripts/play-upload.sh` (Android Publisher API, service account key outside the repo, never
 committed or printed; `--dry-run` validates without publishing) or by hand; the Android
 Auto Panel in a real car needs that Play install (`docs/android-auto.md`). The agentd

@@ -846,6 +846,10 @@ agentd 0.22.0 was out.
 - Checked offline against a fake Play API (`PLAY_API_BASE`, fake key with a local `token_uri`):
   dry run, commit, JWT signature verified with the public key, 0644 key refused. Not yet run
   against Play: needs the service account (README "Play upload without the browser").
+- 1.37.1 (2026-12-31): the track picks the bundle (production and beta: 5000 + build, no Android Auto
+  Panel; others: 6000 + build). The commit always sends `changesInReviewBehavior=ERROR_IF_IN_REVIEW`,
+  because the API's default cancels a review in progress; `--no-review` adds
+  `changesNotSentForReview=true`, required after a rejection. Details: `docs/android-auto.md`.
 
 ## Step-up approval key (1.31.0, 2026-12-21, SEN-US-0088)
 
@@ -1004,7 +1008,7 @@ AGED-US-0089. The daemon reports `SessionInfo.account` `{id, label?, color?, sou
   restart the terminal.
 - Tests: `test/ui/account_test.dart`, `test/data/sessions_repository_test.dart`.
 
-## Watch subscriptions (2026-12-30, not released yet)
+## Watch subscriptions (1.37.0, 2026-12-30)
 
 Phase 4 of agentd's watch subscriptions; contract: `docs/design/api/watch.md` of the agentd
 repository. Needs an agentd that is not released yet.

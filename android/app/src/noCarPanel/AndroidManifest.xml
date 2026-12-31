@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overlay of the public Play bundle (-PcarPanel=false, docs/android-auto.md):
+     Google Play accepts templated messaging apps only in internal and closed
+     testing, so this build has no car screen. Messaging notifications stay. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service
+            android:name=".car.AgentdCarAppService"
+            tools:node="remove" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            tools:node="remove" />
+    </application>
+</manifest>

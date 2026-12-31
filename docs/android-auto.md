@@ -85,7 +85,13 @@ full question and options. The question text never goes through Google unless th
   notifications but not templated apps: a sideloaded APK (GitHub release) shows only as a
   notification message list in the car, without the Panel (field test 2026-12-14, Pixel 10,
   Android Auto 18.3). The Desktop Head Unit accepts sideloaded builds, so it does not catch this.
-- Play builds use versionCode 5000 + build number (`flutter build appbundle --build-number`), above
+- Production (and open testing) gets a bundle without the Panel: `flutter build appbundle
+  -P carPanel=false` adds the overlay `android/app/src/noCarPanel/` (no `AgentdCarAppService`, no
+  `<uses name="template"/>`); messaging notifications, read aloud and with a dictated reply, are
+  allowed on every track and stay. Google rejected 1.36.1 (2026-12-31, "Category not permitted")
+  for having the Panel. `scripts/release.sh` builds and checks both bundles.
+- Play builds use versionCode 5000 + build number (production) and 6000 + build number (internal
+  testing, with the Panel: testers get the highest code they can see), above
   the split APKs (1000/2000/4000 + build number), so Play can update a sideloaded install signed
   with the same key.
 - The Car App Library checks templates on the phone and throws, which closes the app in the car.

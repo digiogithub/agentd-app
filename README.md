@@ -36,20 +36,23 @@ commit. It builds the split APKs signed with the upload key (`android/key.proper
 `docs/signing.md`), writes `dist/release-<version>/` (`agentd-app-<version>-<abi>.apk`, `SHA256SUMS`,
 notes from the commits since the previous tag) and publishes them as the latest GitHub Release.
 The agentd website links the latest GitHub Release automatically, so keep the asset names.
-It also writes the Google Play bundle `agentd-app-<version>-<5000+build>.aab` (versionCode above the
-APKs), not attached to GitHub: upload it to the Play internal testing track with
-`scripts/play-upload.sh` (below) or by hand in Play Console.
+It also writes two Google Play bundles, not attached to GitHub (versionCodes above the APKs):
+`agentd-app-<version>-<6000+build>.aab` for internal testing, with the Android Auto Panel, and
+`agentd-app-<version>-<5000+build>.aab` for production, without it (Play accepts the Panel only in
+internal and closed testing). Upload them with `scripts/play-upload.sh` (below) or by hand.
 `scripts/release.sh --dry-run` builds and checks without publishing.
 
 ### Play upload without the browser
 
-`scripts/play-upload.sh [--dry-run] [--track internal] [--notes FILE] [vX.Y.Z | FILE.aab]` uploads
+`scripts/play-upload.sh [--dry-run] [--track internal] [--notes FILE] [--notes-es FILE] [--no-review] [vX.Y.Z | FILE.aab]` uploads
 `dist/release-<version>/agentd-app-<version>-<code>.aab` with the Android Publisher API v3 (bash,
 curl, openssl, jq): opens an edit, uploads the bundle (resumable), sets a `completed` release named
 `<code> (<version>)` on the track (default `internal`) with en-US notes from the `feat`/`fix`
 commits since the previous tag (500 characters max; `--notes` replaces them) and commits the edit.
 `--dry-run` validates the edit and deletes it: nothing reaches testers. The version defaults to the
-tag on HEAD. Publishing is outward-facing: run it only with José's OK.
+tag on HEAD. `--track production` takes the bundle without the Panel. A review in progress is never
+cancelled (the commit fails instead); after a rejection Play only takes `--no-review`, and the
+changes are then sent from Play Console > Publishing overview. Publishing is outward-facing: run it only with José's OK.
 
 It authenticates as a Google service account. One-time setup (Play Console admin):
 

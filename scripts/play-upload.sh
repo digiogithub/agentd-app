@@ -6,11 +6,21 @@
 # (status completed, release notes from the feat/fix commits since the
 # previous tag), edits.commit. No browser, no fastlane: bash, curl, openssl, jq.
 #
-#   scripts/play-upload.sh [--dry-run] [--track NAME] [--notes FILE] [vX.Y.Z | FILE.aab]
+#   scripts/play-upload.sh [--dry-run] [--track NAME] [--notes FILE] [--notes-es FILE]
+#                          [--no-review] [vX.Y.Z | FILE.aab]
 #
 # The version defaults to the tag on HEAD. --dry-run runs every step but
 # edits.validate + edits.delete instead of edits.commit: nothing reaches Play
-# users. --notes FILE replaces the generated en-US notes (500 characters max).
+# users. --notes FILE replaces the generated en-US notes (500 characters max),
+# --notes-es FILE adds es-ES ones.
+#
+# production and beta take the bundle without the Android Auto Panel (versionCode
+# 5000 + build), the other tracks the one with it (6000 + build): Play rejects
+# the Panel outside internal and closed testing (docs/android-auto.md).
+#
+# Changes already in review are never cancelled (the API does it by default): the
+# commit fails instead. --no-review commits without sending anything for review,
+# which Play demands after a rejection; send it then from Publishing overview.
 #
 # Credentials: a Google service account JSON key with release rights on the app
 # in Play Console (README "Release"). Path in PLAY_SERVICE_ACCOUNT_JSON, else
@@ -23,6 +33,7 @@ SCOPE="https://www.googleapis.com/auth/androidpublisher"
 # Overridable for a local fake server only.
 API="${PLAY_API_BASE:-https://androidpublisher.googleapis.com}"
 NOTES_MAX=500
+INTERNAL_CODE_MIN=6000
 
 die() { echo "play-upload: $*" >&2; exit 1; }
 say() { echo "play-upload: $*"; }
@@ -30,13 +41,17 @@ say() { echo "play-upload: $*"; }
 dry=false
 track="internal"
 notes_file=""
+notes_es_file=""
+no_review=false
 target=""
 while (($#)); do
   case "$1" in
     --dry-run) dry=true ;;
     --track) shift; track="${1:-}"; [[ -n "$track" ]] || die "--track needs a name" ;;
     --notes) shift; notes_file="${1:-}"; [[ -f "$notes_file" ]] || die "--notes needs a file" ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --notes-es) shift; notes_es_file="${1:-}"; [[ -f "$notes_es_file" ]] || die "--notes-es needs a file" ;;
+    --no-review) no_review=true ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     v*|*.aab) target="$1" ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -47,6 +62,10 @@ for c in curl openssl jq git; do command -v "$c" >/dev/null || die "$c is not in
 cd "$(git rev-parse --show-toplevel)"
 
 # --- bundle and version ---------------------------------------------------
+case "$track" in
+  production|beta) public=true; codes='5[0-9][0-9][0-9]' ;;
+  *) public=false; codes='6[0-9][0-9][0-9]' ;;
+esac
 if [[ "$target" == *.aab ]]; then
   aab="$target"
   [[ "$(basename "$aab")" =~ ^agentd-app-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)\.aab$ ]] \
@@ -62,15 +81,16 @@ else
   [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || die "tag $tag is not vX.Y.Z"
   version="${BASH_REMATCH[1]}"
   shopt -s nullglob
-  found=(dist/release-"$version"/agentd-app-"$version"-*.aab)
+  found=(dist/release-"$version"/agentd-app-"$version"-$codes.aab)
   shopt -u nullglob
-  ((${#found[@]} == 1)) || die "expected one bundle in dist/release-$version/ (run scripts/release.sh $tag first)"
+  ((${#found[@]} == 1)) || die "expected one $track bundle in dist/release-$version/ (run scripts/release.sh $tag first)"
   aab="${found[0]}"
 fi
 [[ -f "$aab" ]] || die "$aab not found"
 [[ "$(basename "$aab")" =~ -([0-9]+)\.aab$ ]] || die "$aab has no versionCode in its name"
 code="${BASH_REMATCH[1]}"
 release_name="$code ($version)"
+if $public && ((code >= INTERNAL_CODE_MIN)); then die "$aab has the Android Auto Panel: Play rejects it on $track"; fi
 
 # --- release notes --------------------------------------------------------
 if [[ -n "$notes_file" ]]; then
@@ -85,6 +105,11 @@ fi
 if ((${#notes} > NOTES_MAX)); then
   notes="${notes:0:$((NOTES_MAX - 2))}"
   notes="${notes%$'\n'*}"$'\n…'
+fi
+notes_es=""
+if [[ -n "$notes_es_file" ]]; then
+  notes_es="$(cat "$notes_es_file")"
+  ((${#notes_es} <= NOTES_MAX)) || die "--notes-es is longer than $NOTES_MAX characters"
 fi
 
 # --- credentials ----------------------------------------------------------
@@ -152,9 +177,9 @@ uploaded="$(curl -sS --fail-with-body -X PUT \
 [[ "$uploaded" == "$code" ]] || die "Play read versionCode $uploaded, the file name says $code"
 say "bundle versionCode $uploaded uploaded"
 
-body="$(jq -cn --arg track "$track" --arg name "$release_name" --arg code "$code" --arg notes "$notes" \
+body="$(jq -cn --arg track "$track" --arg name "$release_name" --arg code "$code" --arg notes "$notes" --arg es "$notes_es" \
   '{track:$track,releases:[{name:$name,versionCodes:[$code],status:"completed",
-    releaseNotes:[{language:"en-US",text:$notes}]}]}')"
+    releaseNotes:([{language:"en-US",text:$notes}] + if $es == "" then [] else [{language:"es-ES",text:$es}] end)}]}')"
 api PUT "$base/$edit/tracks/$track" -H 'Content-Type: application/json' -d "$body" >/dev/null \
   || die "tracks.update $track failed"
 say "release \"$release_name\" set on $track"
@@ -165,6 +190,12 @@ if $dry; then
   exit 0
 fi
 
-api POST "$base/$edit:commit" >/dev/null || die "edits.commit failed"
+commit="$base/$edit:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"
+if $no_review; then commit+="&changesNotSentForReview=true"; fi
+api POST "$commit" >/dev/null || die "edits.commit failed (changes in review: wait; after a rejection: --no-review)"
 edit=""
-say "published $release_name to $track"
+if $no_review; then
+  say "committed $release_name to $track, nothing sent for review (Play Console > Publishing overview)"
+else
+  say "published $release_name to $track"
+fi

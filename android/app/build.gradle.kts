@@ -60,6 +60,15 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // `flutter build appbundle -P carPanel=false`: the public Play bundle,
+    // without the Android Auto Panel (docs/android-auto.md).
+    if (project.findProperty("carPanel") == "false") {
+        sourceSets.getByName("release") {
+            manifest.srcFile("src/noCarPanel/AndroidManifest.xml")
+            res.srcDir("src/noCarPanel/res")
+        }
+    }
 }
 
 kotlin {

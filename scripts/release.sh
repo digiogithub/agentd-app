@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds the signed split APKs of a tagged version and publishes them as the
-# GitHub Release of that tag. Also builds the Google Play bundle
-# (dist/release-<version>/agentd-app-<version>-<code>.aab, versionCode
-# 5000 + build number, above the split APKs) for the internal testing track:
-# it is not attached to the GitHub Release; upload it in Play Console. The agentd website links the APKs of the latest
+# GitHub Release of that tag. Also builds two Google Play bundles
+# (dist/release-<version>/agentd-app-<version>-<code>.aab), not attached to the
+# GitHub Release: 5000 + build number for production, without the Android Auto
+# Panel (Play refuses it there), and 6000 + build number for internal testing,
+# with it. Upload them with scripts/play-upload.sh. The agentd website links the APKs of the latest
 # GitHub Release by name (agentd-app-<version>-<abi>.apk, SHA256SUMS): keep
 # the names.
 #
@@ -17,8 +18,10 @@ set -euo pipefail
 UPLOAD_CERT_SHA256="16202bd52cf253261e67d28170dfc42a49d42be82612b1dda78d2af167fcf3bb"
 ABIS=(arm64-v8a armeabi-v7a x86_64)
 # Play versionCode offset: the split APKs use 1000/2000/4000 + build number, so
-# Play can update a sideloaded install signed with the same key.
-PLAY_CODE_OFFSET=5000
+# Play can update a sideloaded install signed with the same key. Testers get the
+# highest code they can see, so the one with the car Panel is above the public one.
+PLAY_PUBLIC_OFFSET=5000
+PLAY_INTERNAL_OFFSET=6000
 
 die() { echo "release: $*" >&2; exit 1; }
 
@@ -27,7 +30,7 @@ tag=""
 for a in "$@"; do
   case "$a" in
     --dry-run) dry=true ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     v*) tag="$a" ;;
     *) die "unknown argument: $a" ;;
   esac
@@ -48,7 +51,8 @@ version="${BASH_REMATCH[1]}"
 pub="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
 build="$(sed -n 's/^version: *[0-9.]*+\([0-9]*\).*/\1/p' pubspec.yaml)"
 [[ -n "$build" ]] || die "pubspec.yaml version has no +build number"
-play_code=$((PLAY_CODE_OFFSET + build))
+public_code=$((PLAY_PUBLIC_OFFSET + build))
+internal_code=$((PLAY_INTERNAL_OFFSET + build))
 [[ "$pub" == "$version" ]] || die "pubspec.yaml version is $pub, tag is $tag"
 
 remote="$(git ls-remote --tags origin "refs/tags/$tag" | awk '{print $1}')"
@@ -66,7 +70,6 @@ store="$(sed -n 's/^storeFile=//p' android/key.properties)"
 export PATH="/apps/flutter/bin:$PATH"
 echo "release: building $tag"
 flutter build apk --release --split-per-abi
-flutter build appbundle --release --build-number="$play_code"
 
 out="dist/release-$version"
 rm -rf "$out"
@@ -77,11 +80,28 @@ for abi in "${ABIS[@]}"; do
   cp "$src" "$out/agentd-app-$version-$abi.apk"
 done
 (cd "$out" && sha256sum agentd-app-"$version"-*.apk > SHA256SUMS)
-aab="$out/agentd-app-$version-$play_code.aab"
-cp build/app/outputs/bundle/release/app-release.aab "$aab"
-aab_cert="$(unzip -p "$aab" 'META-INF/*.RSA' | openssl pkcs7 -inform DER -print_certs | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//; s/://g')"
-[[ "${aab_cert,,}" == "$UPLOAD_CERT_SHA256" ]] || die "$aab is not signed with the upload key"
-echo "release: Play bundle $aab (versionCode $play_code) signed with the upload key"
+
+# car_panel AAB: whether the bundle declares the templated car app.
+car_panel() {
+  local n
+  n="$(unzip -p "$1" base/manifest/AndroidManifest.xml | grep -ac 'androidx.car.app.CarAppService' || true)"
+  ((n > 0)) || unzip -p "$1" base/res/xml/automotive_app_desc.xml | grep -aq template
+}
+
+# play_bundle CODE CAR_PANEL(true|false): builds and checks one Play bundle.
+play_bundle() {
+  local code="$1" panel="$2" aab cert found=false
+  flutter build appbundle --release --build-number="$code" -P carPanel="$panel"
+  aab="$out/agentd-app-$version-$code.aab"
+  cp build/app/outputs/bundle/release/app-release.aab "$aab"
+  cert="$(unzip -p "$aab" 'META-INF/*.RSA' | openssl pkcs7 -inform DER -print_certs | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//; s/://g')"
+  [[ "${cert,,}" == "$UPLOAD_CERT_SHA256" ]] || die "$aab is not signed with the upload key"
+  if car_panel "$aab"; then found=true; fi
+  [[ "$found" == "$panel" ]] || die "$aab: car Panel is $found, expected $panel"
+  echo "release: Play bundle $aab (versionCode $code, car Panel: $panel) signed with the upload key"
+}
+play_bundle "$internal_code" true
+play_bundle "$public_code" false
 
 apksigner="$(command -v apksigner || ls -1 "${ANDROID_HOME:-/apps/android-sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
 if [[ -n "$apksigner" ]]; then
@@ -116,4 +136,4 @@ fi
 gh release create "$tag" --title "agentd-app $version" --notes-file "$notes" --latest \
   "$out"/agentd-app-"$version"-*.apk "$out/SHA256SUMS"
 echo "release: published $tag"
-echo "release: Play bundle for internal testing: $aab (scripts/play-upload.sh $tag, or by hand in Play Console)"
+echo "release: Play bundles: scripts/play-upload.sh $tag (internal), scripts/play-upload.sh --track production $tag"
