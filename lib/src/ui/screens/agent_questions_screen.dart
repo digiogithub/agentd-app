@@ -12,6 +12,7 @@ import '../panel_model.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/questions_badge.dart';
 import 'panel_agent_screen.dart';
 import 'panel_screen.dart';
 import 'panel_sheets.dart';
@@ -153,35 +154,12 @@ class AgentQuestionsBadge extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final n = ref.watch(agentQuestionsProvider((host: hostId, name: name))).count;
     if (n == 0) return const SizedBox.shrink();
-    final label = n == 1 ? '1 pregunta pendiente' : '$n preguntas pendientes';
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: Tooltip(
-        message: label,
-        child: InkWell(
-          key: const ValueKey('agent-questions-badge'),
-          borderRadius: BorderRadius.circular(22),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (ctx) => AgentQuestionsScreen(hostId: hostId, name: name, onOpenChat: () => Navigator.of(ctx).pop()),
-            ),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.contact_support_outlined, size: 20, color: AppColors.waiting),
-                  const SizedBox(width: 4),
-                  Text('$n', style: AppFonts.inter(size: 14, weight: FontWeight.w700, color: AppColors.waiting)),
-                ],
-              ),
-            ),
-          ),
+    return QuestionsBadge(
+      key: const ValueKey('agent-questions-badge'),
+      count: n,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (ctx) => AgentQuestionsScreen(hostId: hostId, name: name, onOpenChat: () => Navigator.of(ctx).pop()),
         ),
       ),
     );

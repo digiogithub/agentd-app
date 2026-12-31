@@ -26,6 +26,7 @@ class ApprovalCard extends StatelessWidget {
     required this.onDeny,
     required this.onOpen,
     this.busy = false,
+    this.badge,
   });
   final AgentSession session;
   final String hostName;
@@ -33,6 +34,9 @@ class ApprovalCard extends StatelessWidget {
   final VoidCallback? onDeny;
   final VoidCallback onOpen;
   final bool busy;
+
+  /// Questions icon ([QuestionsBadge]); null = none pending.
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +47,7 @@ class ApprovalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _CardHead(session: session, subtitle: _subtitle(session, hostName), pill: 'Permiso', avatarBg: AppColors.waitingBg, avatarFg: AppColors.waiting),
+          _CardHead(session: session, subtitle: _subtitle(session, hostName), pill: 'Permiso', badge: badge, avatarBg: AppColors.waitingBg, avatarFg: AppColors.waiting),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -102,10 +106,13 @@ class ApprovalCard extends StatelessWidget {
 
 /// Waiting on a question with options: tap to answer in the session.
 class QuestionCard extends StatelessWidget {
-  const QuestionCard({super.key, required this.session, required this.hostName, required this.onOpen});
+  const QuestionCard({super.key, required this.session, required this.hostName, required this.onOpen, this.badge});
   final AgentSession session;
   final String hostName;
   final VoidCallback onOpen;
+
+  /// Questions icon ([QuestionsBadge]); null = none pending.
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +130,7 @@ class QuestionCard extends StatelessWidget {
             pill: p == null ? 'Pregunta' : pendingLabel(p),
             avatarBg: AppColors.accentBg,
             avatarFg: AppColors.accent,
+            badge: badge,
           ),
           const SizedBox(height: 8),
           InlineCodeText(
@@ -139,12 +147,15 @@ class QuestionCard extends StatelessWidget {
 }
 
 class _CardHead extends StatelessWidget {
-  const _CardHead({required this.session, required this.subtitle, required this.pill, required this.avatarBg, required this.avatarFg});
+  const _CardHead({required this.session, required this.subtitle, required this.pill, required this.avatarBg, required this.avatarFg, this.badge});
   final AgentSession session;
   final String subtitle;
   final String pill;
   final Color avatarBg;
   final Color avatarFg;
+
+  /// Questions icon ([QuestionsBadge]); null = none pending.
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -167,6 +178,7 @@ class _CardHead extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 8),
+      ?badge,
       StatusPill(pill, bg: AppColors.waiting, fg: AppColors.onWaiting),
     ],
   );
@@ -174,10 +186,13 @@ class _CardHead extends StatelessWidget {
 
 /// Compact row: working sessions (blue) and finished ones (neutral).
 class SessionRow extends StatelessWidget {
-  const SessionRow({super.key, required this.session, required this.hostName, required this.onOpen});
+  const SessionRow({super.key, required this.session, required this.hostName, required this.onOpen, this.badge});
   final AgentSession session;
   final String hostName;
   final VoidCallback onOpen;
+
+  /// Questions icon ([QuestionsBadge]); null = none pending.
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +263,8 @@ class SessionRow extends StatelessWidget {
               ],
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 10), trailing],
+          ?badge,
+          if (trailing != null) ...[SizedBox(width: badge == null ? 10 : 4), trailing],
         ],
       ),
     );

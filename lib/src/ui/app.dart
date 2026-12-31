@@ -304,6 +304,9 @@ class AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     const tabs = [PanelScreen(), AgentsScreen(), HostsScreen(), MailboxScreen(), SettingsScreen()];
     final demo = ref.watch(demoControlProvider)?.active ?? false;
+    ref.listen(panelFocusProvider, (_, agent) {
+      if (agent != null) select(0);
+    });
     return Scaffold(
       // Demo mode: its banner on top, the screens below it.
       body: demo
@@ -322,7 +325,10 @@ class AppShellState extends ConsumerState<AppShell> {
           : IndexedStack(index: _index, children: tabs),
       bottomNavigationBar: AppBottomNav(
         index: _index,
-        onTap: (i) => setState(() => _index = i),
+        onTap: (i) {
+          ref.read(panelFocusProvider.notifier).clear();
+          setState(() => _index = i);
+        },
       ),
     );
   }

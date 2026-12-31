@@ -940,6 +940,21 @@ Client only: no contract, wire or daemon change.
   would eat the page swipe. Copying text needs the full session.
 - Tests: `test/ui/review_screen_test.dart`.
 
+## Questions icon in Agentes and in the review (1.37.0, 2026-12-31)
+
+Client only: no contract, wire or daemon change.
+
+- `QuestionsBadge` (`ui/widgets/questions_badge.dart`) is the icon + count of the chat header, now
+  shared. `SessionRow`, `QuestionCard` and `ApprovalCard` take it as `badge`.
+- Agents list: counts `boardProvider` questions only (what the Panel can answer), not the owner
+  team asks: those would need team reads per listed agent and are answered in Equipo or the chat.
+- Its tap sets `panelFocusProvider`: `AppShell` selects the Panel, `PanelScreen` drops a filter on
+  another host, scrolls to the top and lists that agent's questions first, all of them
+  (`questionsFirst`). A tap on the bottom bar clears the focus.
+- Review: `_QuestionsStrip` under the header (the header row has no room for another 44 px target),
+  same count as the chat badge (`agentQuestionsProvider`), opens `SessionScreen`.
+- Tests: `test/ui/questions_icon_test.dart`.
+
 ## Demo mode (1.35.0, 2026-12-23)
 
 For the Play production review (reviewers have no agentd host) and for people trying the app.

@@ -2,6 +2,8 @@
 // team messages to assign, terminal menus, blocked tasks) and what each agent is doing. Answers go
 // out from here, without opening the session.
 
+import 'dart:math' show max;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,7 +37,21 @@ class PanelScreen extends ConsumerStatefulWidget {
 class _PanelScreenState extends ConsumerState<PanelScreen> {
   String? _host;
   bool _allWaiting = false;
+  final _scroll = ScrollController();
   final Set<String> _busy = {};
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// The questions icon of the Agents list: that agent's questions come
+  /// first, so its host must be shown and the list be at the top.
+  void _focus(AgentRef agent) {
+    if (_host != null && _host != agent.host) setState(() => _host = null);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
 
   void _openAgent(String hostId, String name) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PanelAgentScreen(hostId: hostId, name: name)));
@@ -103,6 +119,10 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(panelFocusProvider, (_, agent) {
+      if (agent != null) _focus(agent);
+    });
+    final focus = ref.watch(panelFocusProvider);
     final hostsAsync = ref.watch(hostsProvider);
     final hosts = hostsAsync.value ?? const <HostStatus>[];
     // No host configured at all (not still loading): the first run.
@@ -129,12 +149,13 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
     final children = <Widget>[];
     if (data.waiting.isNotEmpty) {
       children.add(const SectionLabel('Te esperan', padding: EdgeInsets.fromLTRB(2, 4, 2, 0)));
-      final shown = _allWaiting ? data.waiting : data.waiting.take(PanelScreen.waitingShown).toList();
+      final (waiting, own) = focus == null ? (data.waiting, 0) : questionsFirst(data.waiting, host: focus.host, name: focus.name);
+      final shown = _allWaiting ? waiting : waiting.take(max(PanelScreen.waitingShown, own)).toList();
       for (final w in shown) {
         children.add(const SizedBox(height: 10));
         children.add(_waitingCard(w, hostOf(w.hostId)));
       }
-      final rest = data.waiting.skip(shown.length).toList();
+      final rest = waiting.skip(shown.length).toList();
       if (rest.isNotEmpty) {
         children.add(
           Align(
@@ -244,6 +265,7 @@ class _PanelScreenState extends ConsumerState<PanelScreen> {
                       ),
                     )
                   : ListView(
+                      controller: _scroll,
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                       children: children,

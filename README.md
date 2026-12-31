@@ -93,6 +93,8 @@ agent. Agents waiting for an answer come first, then the most recently updated. 
 is marked read on the daemon, as opening the session does. You can answer the question or send a
 prompt on the card; **Abrir sesión** opens the full session (terminal, text selection). Agents
 with news while the review is open are added at the end; after the last card, **Al día**.
+When the agent of the card has questions pending for you, a strip under the header says how many;
+tapping it opens the full session, whose header icon answers them.
 
 ## Agent accounts (profiles)
 
@@ -211,7 +213,10 @@ waiting for your decision as owner (terminal menus already show in the chat, blo
 asks to review stay in the Panel and Equipo). Tapping it opens **Preguntas de <agente>** with the
 same question cards (answered with the Panel's sheet) and owner cards (Confirmar / Rechazar /
 Reenviar) as Equipo; answering the last one leaves the screen empty, and **Abrir chat** goes back.
-The Panel does not change.
+
+In the Agentes tab, the card of an agent with open mailbox questions shows the same icon with their
+number. Tapping it goes to the Panel with that agent's questions first, ready to answer; changing
+tab brings back the usual order.
 
 ## Push notifications
 

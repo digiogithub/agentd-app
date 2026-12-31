@@ -11,6 +11,7 @@ import '../terminate.dart';
 import '../theme.dart';
 import '../widgets/account.dart';
 import '../widgets/common.dart';
+import '../widgets/questions_badge.dart';
 import '../widgets/session_card.dart';
 import 'chat_tab.dart' show sendErrorMessage;
 import 'new_session_screen.dart';
@@ -509,7 +510,23 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
     ),
   );
 
+  /// The open mailbox questions of [s], answered in the Panel; null = none.
+  Widget? _questionsBadge(AgentSession s) {
+    if (s.source != SessionSource.agentd) return null;
+    final n = ref.watch(
+      boardProvider(s.hostId).select((b) => b.value?.sessions.where((x) => x.name == s.name).firstOrNull?.questions.length ?? 0),
+    );
+    if (n == 0) return null;
+    return QuestionsBadge(
+      key: ValueKey('questions-${s.key}'),
+      count: n,
+      hint: 'responder en el Panel',
+      onTap: () => ref.read(panelFocusProvider.notifier).show((host: s.hostId, name: s.name)),
+    );
+  }
+
   Widget _cardBody(AgentSession s, String hostName) {
+    final badge = _questionsBadge(s);
     final p = s.pending;
     final canOperate = ref.watch(hostConfigProvider(s.hostId))?.canOperate ?? true;
     if (p != null && isPermission(p) && canOperate) {
@@ -521,12 +538,13 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
         onAllow: () => _answer(s, allowOption(p)),
         onDeny: () => _answer(s, denyOption(p)),
         onOpen: () => _open(s),
+        badge: badge,
       );
     }
     if (groupOf(s) == SessionGroup.needsAnswer) {
-      return QuestionCard(key: ValueKey('question-${s.key}'), session: s, hostName: hostName, onOpen: () => _open(s));
+      return QuestionCard(key: ValueKey('question-${s.key}'), session: s, hostName: hostName, onOpen: () => _open(s), badge: badge);
     }
-    return SessionRow(key: ValueKey('row-${s.key}'), session: s, hostName: hostName, onOpen: () => _open(s));
+    return SessionRow(key: ValueKey('row-${s.key}'), session: s, hostName: hostName, onOpen: () => _open(s), badge: badge);
   }
 
   Widget _empty() => Center(

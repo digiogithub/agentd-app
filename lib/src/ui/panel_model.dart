@@ -103,6 +103,14 @@ class PanelData {
   final int pending;
 }
 
+/// [waiting] with the questions of [host]/[name] first (and how many they
+/// are); the rest keeps its order.
+(List<WaitingItem>, int) questionsFirst(List<WaitingItem> waiting, {required String host, required String name}) {
+  bool own(WaitingItem w) => w is QuestionWaiting && w.hostId == host && w.name == name;
+  final first = waiting.where(own).toList();
+  return ([...first, ...waiting.where((w) => !own(w))], first.length);
+}
+
 /// The first paragraph of a question (its headline) and the rest.
 (String, String) splitQuestion(String body) {
   final t = body.trim();

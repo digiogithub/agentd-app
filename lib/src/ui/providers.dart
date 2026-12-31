@@ -353,6 +353,19 @@ final agentQuestionsProvider = Provider.autoDispose.family<AgentQuestions, Agent
   return AgentQuestions(session: session, questions: session?.questions ?? const [], asks: asks);
 });
 
+/// The agent whose questions the Panel lists first: set by the questions icon
+/// of the Agents list (the shell shows the Panel), cleared when the user
+/// changes tab.
+class PanelFocus extends Notifier<AgentRef?> {
+  @override
+  AgentRef? build() => null;
+
+  void show(AgentRef agent) => state = agent;
+  void clear() => state = null;
+}
+
+final panelFocusProvider = NotifierProvider<PanelFocus, AgentRef?>(PanelFocus.new);
+
 /// The devices paired with a host (Ajustes > Dispositivos); read again every
 /// time the screen opens and after a revoke (`ref.invalidate`).
 /// No automatic retry: a failure is shown with its own "Reintentar".

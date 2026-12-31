@@ -14,6 +14,7 @@ import '../format.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/questions_badge.dart';
 import 'chat_tab.dart';
 import 'mailbox_screen.dart';
 import 'session_screen.dart';
@@ -81,6 +82,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               onOpen: current == null ? null : () => _openFull(current),
               onNext: atEnd ? null : () => _go(_index + 1),
             ),
+            if (current != null) _QuestionsStrip(session: current, onOpen: () => _openFull(current)),
             Expanded(
               child: PageView.builder(
                 key: const ValueKey('review-pages'),
@@ -177,6 +179,55 @@ class _Header extends StatelessWidget {
           const SizedBox(height: 10),
           _Progress(index: index, total: total),
         ],
+      ),
+    );
+  }
+}
+
+/// The agent of the current card has questions for the user (the same count
+/// as the badge of its chat): opens its full session, where that badge
+/// answers them. Nothing at zero.
+class _QuestionsStrip extends ConsumerWidget {
+  const _QuestionsStrip({required this.session, required this.onOpen});
+  final AgentSession session;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(agentQuestionsProvider((host: session.hostId, name: session.name))).count;
+    if (n == 0) return const SizedBox.shrink();
+    return Semantics(
+      container: true,
+      button: true,
+      label: '${questionsLabel(n)}: abrir sesión para responder',
+      onTap: onOpen,
+      excludeSemantics: true,
+      child: Material(
+        color: AppColors.questionBg,
+        child: InkWell(
+          key: const ValueKey('review-questions'),
+          onTap: onOpen,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Icon(questionsIcon, size: 20, color: AppColors.waiting),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      questionsLabel(n),
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.inter(size: 13, weight: FontWeight.w600, color: AppColors.waiting),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: AppColors.waiting),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
